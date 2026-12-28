@@ -55,8 +55,28 @@ button:active { background: #e3e8f3; }
 button:disabled { opacity: 0.4; }
 button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
 button svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#input { margin-left: auto; text-align: right; font-size: 13px; color: #5a6274; }
-#seen { display: block; font-size: 15px; color: var(--ink); }
+#saved { margin-left: auto; text-align: right; font-size: 14px; color: #5a6274; }
+#saved.bad { color: #b3261e; }
+#bottom { flex-wrap: wrap; }
+#tools, #options, .group { display: flex; align-items: center; gap: 8px; }
+#options { flex: 1 1 100%; min-width: 0; min-height: 52px; justify-content: space-between; }
+#options button { padding: 0 11px; }
+#options button svg { width: 18px; height: 18px; }
+#app:not([data-tool='adjust']) .for-adjust, #app:not([data-tool='draw']) .for-draw { display: none; }
+#app[data-tool='line'] #options { justify-content: flex-end; }
+/* On a wide screen everything fits on one row, leaving more height for the drawing. */
+@media (min-width: 1100px) {
+  #bottom { flex-wrap: nowrap; }
+  #options { flex: 1 1 0; justify-content: flex-end; }
+}
+.pair { display: flex; gap: 0; }
+.pair button { border-radius: 0; margin-left: -1px; }
+.pair button:first-child { border-radius: 10px 0 0 10px; margin-left: 0; }
+.pair button:last-child { border-radius: 0 10px 10px 0; }
+#swatch { width: 28px; height: 28px; border-radius: 50%; border: 1px solid rgb(0 0 0 / 0.25); }
+#width { min-width: 44px; text-align: center; font-size: 13px; color: #5a6274; }
+#width b { display: block; font-size: 17px; color: var(--ink); }
+#thinner, #thicker { font-size: 24px; }
 #detail-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0 8px; }
 #track { flex: 1; min-width: 60px; max-width: 420px; }
 /* main.ts moves the slider, because the built-in one ignores some pens. */
@@ -79,10 +99,57 @@ button svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentC
 }
 #hint:empty { display: none; }
 
-@media (max-width: 480px) {
-  button { padding: 0 10px; gap: 6px; font-size: 14px; }
-  #input > span:first-child { display: none; }
-  #detail-row { font-size: 14px; gap: 6px; padding: 0 4px; }
+[hidden] { display: none !important; }
+
+.popup { position: absolute; padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 28px rgb(20 28 48 / 0.28); }
+#node-menu button { display: flex; width: 100%; min-height: 48px; justify-content: flex-start; border: 0; background: none; }
+#node-menu button[aria-checked='true'] { background: #e4edff; color: #143f94; }
+#node-menu button[data-delete] { color: #b3261e; border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; }
+#colours:not([hidden]) { display: grid; grid-template-columns: repeat(4, 52px); gap: 6px; }
+#colours button { padding: 0; }
+
+dialog {
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: 12px auto auto;
+  padding: 16px 20px 20px;
+  overflow: auto;
+  border: 0;
+  border-radius: 16px;
+  color: inherit;
+  box-shadow: 0 12px 48px rgb(20 28 48 / 0.4);
+  outline: none;
+}
+/* Panels may scroll if they must, but never zoom. */
+dialog, body dialog * { touch-action: pan-y; }
+dialog::backdrop { background: rgb(20 28 48 / 0.45); }
+dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+dialog h2 { margin: 0; font-size: 22px; }
+dialog p { margin: 10px 0; font-weight: 400; line-height: 1.4; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.field { display: block; margin: 0 0 12px; }
+.field > div, .field > input { margin-top: 6px; }
+dialog input[type='text'], dialog input[type='number'] {
+  font: inherit;
+  height: 52px;
+  padding: 0 14px;
+  border: 1px solid #8d95a6;
+  border-radius: 10px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+dialog input[type='text'] { display: block; width: 100%; }
+dialog input[type='number'] { width: 120px; }
+button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+.warning { padding: 10px 14px; border-radius: 10px; background: #fff3d6; color: #6b4600; }
+#use-bigger { margin-bottom: 12px; }
+.note { min-height: 1.4em; margin-bottom: 0; }
+
+@media (max-width: 760px) {
+  button { padding: 0 9px; font-size: 14px; }
+  #top button svg, #options button svg { display: none; }
+  #saved { font-size: 12px; }
+  #options { flex-wrap: wrap; }
 }
 
 #page { fill: #fff; }

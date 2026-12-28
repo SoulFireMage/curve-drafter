@@ -44,6 +44,11 @@ function startTangent(s: readonly Vec[], reach: number): Vec {
   return t.x || t.y ? t : unit(sub(s[s.length - 1], s[0]));
 }
 
+/** The single cubic that best follows a run of points, leaving along t1 and arriving from t2. */
+export function fitOne(points: readonly Vec[], t1: Vec, t2: Vec): Cubic {
+  return fitCubics(points, t1, t2, Infinity, 3)[0];
+}
+
 function fitCubics(s: readonly Vec[], t1: Vec, t2: Vec, tol: number, reach: number): Cubic[] {
   const last = s.length - 1;
   if (last < 2) {
@@ -53,7 +58,9 @@ function fitCubics(s: readonly Vec[], t1: Vec, t2: Vec, tol: number, reach: numb
   let u = s.map((_, i) => i / last); // samples are evenly spaced
   let curve = solve(s, u, t1, t2);
   let worst = worstError(s, u, curve);
-  for (let pass = 0; pass < 8 && worst.error > tol && worst.error < tol * 4; pass++) {
+  // With no tolerance to meet (fitOne), polish for the full number of passes.
+  const single = tol === Infinity;
+  for (let pass = 0; pass < 8 && (single || (worst.error > tol && worst.error < tol * 4)); pass++) {
     u = u.map((t, i) => improve(curve, s[i], t));
     curve = solve(s, u, t1, t2);
     worst = worstError(s, u, curve);

@@ -4,6 +4,12 @@ export class History<T> {
   private future: T[] = [];
   constructor(public present: T) {}
 
+  /** Start again from a state, with nothing to undo. */
+  reset(present: T): void {
+    this.past = [];
+    this.future = [];
+    this.present = present;
+  }
   /** A new undo step. */
   commit(next: T): void {
     this.past.push(this.present);

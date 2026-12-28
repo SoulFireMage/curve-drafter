@@ -1,6 +1,6 @@
 // Pen draws and edits, fingers only navigate. A mouse stands in for the pen on a desktop.
 import type { App } from './app';
-import { DRAG_START_PX, GRAB_RADIUS_PX, HANDLE_PREFERENCE_PX, PALM_UNDO_MS, PAN_START_PX } from './constants';
+import { DOUBLE_TAP_MS, DRAG_START_PX, GRAB_RADIUS_PX, HANDLE_PREFERENCE_PX, LONG_PRESS_MS, PALM_UNDO_MS, PAN_START_PX } from './constants';
 import { type HandleSide, liveHandles } from './model';
 import type { Renderer } from './render';
 import { type Vec, dist, sub } from './vec';
@@ -9,7 +9,8 @@ import { type View, pinchView, toDoc, toScreen, zoomView } from './view';
 type Grab = { node: number; side: HandleSide | null };
 type PenAction =
   | { kind: 'draw'; points: Vec[]; travelled: boolean }
-  | { kind: 'press'; grab: Grab | null; from: Vec | null; moved: boolean };
+  | { kind: 'line'; to: Vec; travelled: boolean }
+  | { kind: 'press'; grab: Grab | null; from: Vec | null; moved: boolean; held?: ReturnType<typeof setTimeout> };
 
 export interface Surface {
   view: View;
@@ -17,7 +18,10 @@ export interface Surface {
   setView(v: View): void;
   /** True while the pen is down, when nothing else may respond. */
   setBusy(busy: boolean): void;
-  sawInput(pointerType: string): void;
+  /** Put away open menus. True if there were any. */
+  dismiss(): boolean;
+  /** Open the menu for the selected node, beside this point. */
+  openMenu(at: Vec): void;
 }
 
 export class Input {
@@ -26,6 +30,8 @@ export class Input {
   /** Touches to disregard until they lift: they were down when the pen landed, or landed after it. */
   private ignored = new Set<number>();
   private gesture: { before: View; at: number; moving: boolean; start: Vec } | null = null;
+  private lastTap: { node: number; at: number } | null = null;
+  private pickedAt = -Infinity;
   private middle: { id: number; at: Vec } | null = null;
 
   constructor(private svg: SVGSVGElement, private app: App, private ink: Renderer, private surface: Surface) {
@@ -43,7 +49,6 @@ export class Input {
 
   private down = (e: PointerEvent): void => {
     e.preventDefault();
-    this.surface.sawInput(e.pointerType);
     const p = this.at(e);
     if (e.pointerType === 'touch') {
       if (this.pen) {
@@ -56,6 +61,8 @@ export class Input {
       return;
     }
     if (this.pen || this.middle) return;
+    // A tap outside an open menu only closes it.
+    if (this.surface.dismiss()) return;
     this.svg.setPointerCapture(e.pointerId);
     if (e.pointerType === 'mouse' && e.button !== 0) {
       if (e.button === 1) this.middle = { id: e.pointerId, at: p };
@@ -69,10 +76,25 @@ export class Input {
       this.pen = { id: e.pointerId, start: p, action: { kind: 'draw', points, travelled: false } };
       this.ink.startInk();
       this.ink.addInk(points);
+    } else if (this.app.tool === 'line') {
+      this.pen = { id: e.pointerId, start: p, action: { kind: 'line', to: p, travelled: false } };
+      this.ink.startInk();
     } else {
-      this.pen = { id: e.pointerId, start: p, action: { kind: 'press', grab: this.grabAt(p), from: null, moved: false } };
+      const grab = this.grabAt(p);
+      const action: PenAction = { kind: 'press', grab, from: null, moved: false };
+      this.pen = { id: e.pointerId, start: p, action };
+      if (grab && !grab.side) action.held = setTimeout(() => this.openMenu(grab.node), LONG_PRESS_MS);
     }
   };
+
+  /** Ends the press, so nothing the pen does before it lifts can move the node. */
+  private openMenu(node: number): void {
+    const { app, surface } = this;
+    if (this.pen) this.pen.action = { kind: 'press', grab: null, from: null, moved: true };
+    this.lastTap = null;
+    app.select(app.state.curveId, node);
+    surface.openMenu(toScreen(surface.view, app.curve!.nodes[node].p));
+  }
 
   /** The pen has landed: any hand already on the glass is resting, not navigating. */
   private dropTouches(): void {
@@ -107,7 +129,17 @@ export class Input {
       this.ink.addInk(inDoc);
       return;
     }
-    if (dist(p, start) >= DRAG_START_PX) action.moved = true;
+    if (action.kind === 'line') {
+      action.travelled ||= dist(p, start) >= DRAG_START_PX;
+      action.to = p;
+      const { view } = this.surface;
+      if (action.travelled) this.ink.setLine(toDoc(view, start), toDoc(view, p));
+      return;
+    }
+    if (dist(p, start) >= DRAG_START_PX) {
+      action.moved = true;
+      clearTimeout(action.held);
+    }
     if (!action.moved || !action.grab) return;
     // Measure from where the drag began, so the node doesn't jump as the threshold is crossed.
     action.from ??= p;
@@ -126,6 +158,8 @@ export class Input {
     if (this.middle?.id === e.pointerId) this.middle = null;
     if (this.pen?.id !== e.pointerId) return;
     const { action, start } = this.pen;
+    // The pen may have travelled since the last move. A tap on a node must stay a tap, though.
+    if (action.kind !== 'press' || action.from) this.move(e);
     this.release();
     const { view } = this.surface;
     if (action.kind === 'draw') {
@@ -133,14 +167,42 @@ export class Input {
       else this.pick(start);
       return;
     }
-    if (action.moved) this.app.finish();
-    else if (action.grab) this.app.select(this.app.state.curveId, action.grab.node);
-    else this.pick(start);
+    if (action.kind === 'line') {
+      if (action.travelled) this.app.addLine(toDoc(view, start), toDoc(view, action.to), 1 / view.scale);
+      else this.pick(start);
+      return;
+    }
+    if (action.moved) {
+      this.app.finish();
+      return;
+    }
+    if (!action.grab) {
+      this.pick(start);
+      return;
+    }
+    const { node, side } = action.grab;
+    const now = performance.now();
+    if (!side && this.lastTap?.node === node && now - this.lastTap.at < DOUBLE_TAP_MS) {
+      this.openMenu(node);
+      return;
+    }
+    this.lastTap = side ? null : { node, at: now };
+    this.app.select(this.app.state.curveId, node);
   };
 
   private pick(p: Vec): void {
     const { view } = this.surface;
-    this.app.select(this.app.curveNear(toDoc(view, p), GRAB_RADIUS_PX / view.scale));
+    const at = toDoc(view, p);
+    const id = this.app.curveNear(at, GRAB_RADIUS_PX / view.scale);
+    this.lastTap = null;
+    const now = performance.now();
+    // Tapping the selected line adds a node, but not on the second tap of a double tap that selected it.
+    if (this.app.tool === 'adjust' && id && id === this.app.state.curveId) {
+      if (now - this.pickedAt >= DOUBLE_TAP_MS) this.app.addNodeAt(at);
+      return;
+    }
+    this.pickedAt = now;
+    this.app.select(id);
   }
 
   private cancel = (e: PointerEvent): void => {
@@ -157,6 +219,7 @@ export class Input {
   };
 
   private release(): void {
+    if (this.pen?.action.kind === 'press') clearTimeout(this.pen.action.held);
     this.pen = null;
     this.ink.startInk();
     this.surface.setBusy(false);

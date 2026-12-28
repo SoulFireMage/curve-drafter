@@ -39,3 +39,26 @@ export const PAGE_WIDTH = 1600;
 export const PAGE_HEIGHT = 1000;
 export const STROKE_WIDTH = 3;
 export const STROKE_COLOUR = '#1b1f2a';
+
+/** Hold the pen still on a node this long to open its menu. */
+export const LONG_PRESS_MS = 450;
+/** Two taps on a node within this time also open it. */
+export const DOUBLE_TAP_MS = 350;
+/** Ends of a line this close on screen are merged when the loop is closed. Further apart, a straight side joins them. */
+export const CLOSE_MERGE_PX = 22;
+
+/** Line widths offered by the - and + buttons, in document units. */
+export const WIDTHS = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48];
+
+export const MIN_EXPORT_SIDE = 64;
+/** Chrome's limit for one side of a picture. */
+export const MAX_EXPORT_SIDE = 16384;
+/** Keeps a big export within the tablet's memory (4 bytes a pixel). */
+export const MAX_EXPORT_PIXELS = 100_000_000;
+/** Lines thinner than this in the exported picture look faint. */
+export const FAINT_LINE_PX = 1.5;
+/** Border around "Just the drawing", as a share of its longer side. */
+export const CROP_MARGIN = 0.04;
+export const AUTOSAVE_MS = 400;
+/** Give up waiting for the browser's database at launch after this long, so the pen always works. */
+export const STORAGE_WAIT_MS = 3000;

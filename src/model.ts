@@ -27,6 +27,7 @@ export interface Curve {
 }
 
 export interface Drawing {
+  readonly name: string;
   readonly width: number;
   readonly height: number;
   readonly curves: readonly Curve[];

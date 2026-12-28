@@ -1,73 +1,11 @@
-// Drives the built app with real pen and touch events through the browser's input pipeline.
-// It cannot judge pen feel; that is what the tablet is for.
-import { type CDPSession, type Page, expect, test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
+import { type P, centreOf, curves, everyToolReachable, mid, page, pen, penDrag, pinch, settle, shape, tool, touch, view, wave, zoom, setUp } from './helpers';
 
-type P = [number, number];
-let cdp: CDPSession;
-let page: Page;
-let mid: P;
-
-test.beforeEach(async ({ page: p }) => {
-  page = p;
-  cdp = await page.context().newCDPSession(page);
-  await page.goto('./');
-  await expect(page.locator('#world')).toHaveAttribute('transform', /scale/);
-  const b = (await page.locator('#canvas').boundingBox())!;
-  mid = [b.x + b.width / 2, b.y + b.height / 2];
-});
-
-const pen = (type: 'mousePressed' | 'mouseMoved' | 'mouseReleased', [x, y]: P) =>
-  cdp.send('Input.dispatchMouseEvent', {
-    type, x, y, pointerType: 'pen', button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1,
-  });
-const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd' | 'touchCancel', points: P[]) =>
-  cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
-
-async function penDrag(points: P[]) {
-  await pen('mousePressed', points[0]);
-  for (const p of points.slice(1)) await pen('mouseMoved', p);
-  await pen('mouseReleased', points[points.length - 1]);
-}
-async function pinch(centre: P, from: number, to: number) {
-  const at = (r: number): P[] => [[centre[0] - r, centre[1]], [centre[0] + r, centre[1]]];
-  await touch('touchStart', at(from));
-  for (let i = 1; i <= 6; i++) await touch('touchMove', at(from + ((to - from) * i) / 6));
-  await touch('touchEnd', []);
-}
-const settle = () => page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
-const view = async () => (await settle(), page.locator('#world').getAttribute('transform'));
-const zoom = async () => Number(/scale\((.*)\)/.exec((await view())!)![1]);
-const curves = () => page.locator('#curves path');
-const shape = async () => (await settle(), curves().first().getAttribute('d'));
-const wave = (dy = 0): P[] => Array.from({ length: 41 }, (_, i) => [mid[0] - 200 + i * 10, mid[1] + dy + 70 * Math.sin(i / 6)]);
-const tool = (name: string) => page.getByRole('button', { name }).click();
-const centreOf = async (selector: string): Promise<P> => {
-  await settle();
-  const b = (await page.locator(selector).first().boundingBox())!;
-  return [b.x + b.width / 2, b.y + b.height / 2];
-};
-
-async function everyToolReachable() {
-  await settle();
-  const bad = await page.evaluate(() => {
-    const vv = window.visualViewport!;
-    const out: string[] = [];
-    if (vv.scale !== 1) out.push(`page zoomed to ${vv.scale}`);
-    for (const el of document.querySelectorAll('.bar button, #track')) {
-      const r = el.getBoundingClientRect();
-      const inside = r.left >= 0 && r.top >= 0 && r.right <= vv.width + 0.5 && r.bottom <= vv.height + 0.5;
-      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-      if (!inside || !(hit === el || el.contains(hit)) || r.height < 44 || r.width < 44) out.push(el.id || el.textContent!);
-    }
-    return out;
-  });
-  expect(bad).toEqual([]);
-}
+test.beforeEach(setUp);
 
 test('pen draws an editable curve; undo and redo work', async () => {
   await penDrag(wave());
   await expect(curves()).toHaveCount(1);
-  await expect(page.locator('#seen')).toHaveText('Pen ✓');
   const nodes = await page.locator('.node').count();
   expect(nodes).toBeGreaterThan(2);
   expect(nodes).toBeLessThan(9);
@@ -196,10 +134,12 @@ test('Detail refits the new curve in one undo step', async () => {
 
 test('every tool stays reachable at any zoom, and Fit always returns', async () => {
   await penDrag(wave());
-  await tool('Adjust');
+  for (const name of ['Draw', 'Line', 'Adjust']) {
+    await tool(name);
+    await everyToolReachable();
+  }
   await tool('Fit to screen');
   const fitted = await view();
-  await everyToolReachable();
   for (const [from, to, limit] of [[40, 300, 40], [300, 40, 0.1]]) {
     for (let i = 0; i < 6; i++) await pinch(mid, from, to);
     expect(await zoom()).toBeCloseTo(limit, 5);
