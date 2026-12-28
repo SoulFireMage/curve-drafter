@@ -35,3 +35,21 @@ export function boxAround(points: readonly Vec[]): Box {
   }
   return { x0, y0, x1, y1 };
 }
+
+/** The same as `apply`, for a distance and direction rather than a place. */
+export const turned = (m: Matrix, v: Vec): Vec => ({ x: m.a * v.x + m.c * v.y, y: m.b * v.x + m.d * v.y });
+
+/** A centre line, given by any two points on it. */
+export type Axis = readonly [Vec, Vec];
+
+export function reflection([p, q]: Axis): Matrix {
+  const l = Math.hypot(q.x - p.x, q.y - p.y);
+  const [x, y] = [(q.x - p.x) / l, (q.y - p.y) / l];
+  const [a, b, d] = [2 * x * x - 1, 2 * x * y, 2 * y * y - 1];
+  return { a, b, c: b, d, e: p.x - a * p.x - b * p.y, f: p.y - b * p.x - d * p.y };
+}
+/** The nearest point on the centre line. */
+export function footOn(axis: Axis, v: Vec): Vec {
+  const r = apply(reflection(axis), v);
+  return { x: (v.x + r.x) / 2, y: (v.y + r.y) / 2 };
+}

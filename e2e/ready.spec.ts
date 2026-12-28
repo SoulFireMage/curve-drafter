@@ -27,7 +27,7 @@ test('lines move, resize and turn, one undo step each', async () => {
   await tool('Move');
   const original = await shape();
   const a = await box();
-  await penDrag([mid, [mid[0] + 8, mid[1]], [mid[0] + 58, mid[1] + 30]]);
+  await penDrag([mid, [mid[0] + 6, mid[1]], [mid[0] + 56, mid[1] + 30]]);
   const b = await box();
   expect(b.x - a.x).toBeCloseTo(50, 0);
   expect(b.y - a.y).toBeCloseTo(30, 0);
@@ -126,7 +126,7 @@ test('a picture can be placed, locked, traced over, reloaded and saved in a file
   await expect(page.locator('#frame')).toHaveCount(1);
   const before = (await picture.boundingBox())!;
   await tool('Close');
-  await penDrag([mid, [mid[0] + 8, mid[1]], [mid[0] + 48, mid[1]]]);
+  await penDrag([mid, [mid[0] + 6, mid[1]], [mid[0] + 46, mid[1]]]);
   await settle();
   expect((await picture.boundingBox())!.x - before.x).toBeCloseTo(40, 0);
   await tool('Page');

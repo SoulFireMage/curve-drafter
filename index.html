@@ -28,7 +28,7 @@
           <button type="button" role="menuitemradio" data-type="aligned">Round (manual)</button>
           <button type="button" role="menuitemradio" data-type="vector">Sharp, straight sides</button>
           <button type="button" role="menuitemradio" data-type="free">Sharp, curved sides</button>
-          <button type="button" role="menuitem" data-delete>Delete node</button>
+          <button type="button" role="menuitem" id="menu-delete" data-delete>Delete node</button>
         </div>
         <div id="colours" class="popup" hidden></div>
         <div id="mirror-menu" class="popup menu" role="menu" hidden>
@@ -38,6 +38,8 @@
           <button type="button" role="menuitem" data-copy="above">Mirrored copy, above</button>
           <button type="button" role="menuitem" data-flip="x">Flip left to right</button>
           <button type="button" role="menuitem" data-flip="y">Flip top to bottom</button>
+          <button type="button" role="menuitem" data-link>Link a mirrored side</button>
+          <button type="button" role="menuitem" data-unlink>Separate the two sides</button>
         </div>
         <aside id="lines-panel" class="side" aria-label="Lines" hidden>
           <header><h2>Lines</h2><button type="button" data-shut>Close</button></header>
@@ -58,6 +60,15 @@
             </div>
           </div>
           <p id="picture-note" class="note" role="status"></p>
+          <h3>Symmetry</h3>
+          <div class="pair" id="axis-choice">
+            <button type="button" data-axis="x">Left and right</button>
+            <button type="button" data-axis="y">Top and bottom</button>
+          </div>
+          <div class="row stepper">
+            <button type="button" id="axis-page">Centre on page</button>
+            <button type="button" id="axis-picked">Centre on picked lines</button>
+          </div>
           <h3>Grid</h3>
           <div class="row">
             <button type="button" id="grid-show" aria-pressed="false">Show grid</button>
@@ -101,6 +112,10 @@
             <button type="button" id="delete-picked">Delete</button>
           </div>
           <div id="detail-row" class="for-draw slider-row"><label for="detail">Detail</label><div class="track" id="track"><input id="detail" type="range" min="0" max="100" value="50" /></div></div>
+          <div class="group for-pen">
+            <button type="button" id="auto-thin" aria-pressed="false">Auto-thin</button>
+            <button type="button" id="symmetry" aria-pressed="false">Symmetry</button>
+          </div>
           <div class="group">
             <button type="button" id="colour" aria-label="Colour"><span id="swatch"></span></button>
             <button type="button" id="thinner" aria-label="Thinner">&minus;</button>
@@ -148,7 +163,10 @@
       </div>
       <p id="export-info"></p>
       <p id="export-warning" class="warning" hidden></p>
-      <button type="button" id="use-bigger" hidden></button>
+      <div class="row">
+        <button type="button" id="use-bigger" hidden></button>
+        <button type="button" id="keep-thin" aria-pressed="false" hidden>Keep thin lines visible</button>
+      </div>
       <div class="row">
         <button type="button" id="download" class="main">Download</button>
         <button type="button" id="share">Share</button>

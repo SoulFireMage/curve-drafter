@@ -64,7 +64,7 @@ button svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentC
 #options { flex: 1 1 100%; min-width: 0; min-height: 52px; justify-content: space-between; }
 #options button { padding: 0 11px; }
 #options button svg { width: 18px; height: 18px; }
-#app:not([data-tool='adjust']) .for-adjust, #app:not([data-tool='move']) .for-move, #app:not([data-tool='draw']) .for-draw { display: none; }
+#app:not([data-tool='adjust']) .for-adjust, #app:not([data-tool='move']) .for-move, #app:not([data-tool='draw']) .for-draw, #app[data-tool='adjust'] .for-pen, #app[data-tool='move'] .for-pen { display: none; }
 #app[data-tool='line'] #options { justify-content: flex-end; }
 /* On a wide screen everything fits on one row, leaving more height for the drawing. */
 @media (min-width: 1240px) {
@@ -105,6 +105,7 @@ button svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentC
 [hidden] { display: none !important; }
 
 .popup { position: absolute; z-index: 2; padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 28px rgb(20 28 48 / 0.28); }
+.menu { max-height: calc(100% - 16px); overflow-y: auto; }
 .menu button { display: flex; width: 100%; min-height: 48px; justify-content: flex-start; border: 0; background: none; }
 .menu button[aria-checked='true'] { background: #e4edff; color: #143f94; }
 #node-menu button[data-delete] { color: #b3261e; border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; }
@@ -124,7 +125,7 @@ dialog {
   outline: none;
 }
 /* Panels may scroll if they must, but never zoom. */
-dialog, body dialog *, .side, body .side *:not(.track) { touch-action: pan-y; }
+dialog, body dialog *, .menu, body .menu *, .side, body .side *:not(.track) { touch-action: pan-y; }
 dialog::backdrop { background: rgb(20 28 48 / 0.45); }
 dialog header, .side header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
 dialog h2, .side h2 { margin: 0; font-size: 22px; }
@@ -173,7 +174,7 @@ dialog input[type='number'] { width: 120px; }
 button[aria-expanded='true'] { background: #e4edff; border-color: var(--accent); }
 button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
 .warning { padding: 10px 14px; border-radius: 10px; background: #fff3d6; color: #6b4600; }
-#use-bigger { margin-bottom: 12px; }
+#use-bigger, #keep-thin { margin-bottom: 12px; }
 .note { min-height: 1.4em; margin-bottom: 0; }
 
 @media (max-width: 760px) {
@@ -197,3 +198,4 @@ button.main { background: var(--accent); border-color: var(--accent); color: #ff
 #band { fill: rgb(31 95 214 / 0.1); stroke: var(--accent); stroke-width: 1.5; }
 #canvas pattern path { stroke: #b9c3d6; }
 #picture { pointer-events: none; }
+#axis { stroke: #c2410c; opacity: 0.7; }

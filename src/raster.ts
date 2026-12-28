@@ -1,5 +1,5 @@
 import { type Area, exportBox, pixelSize } from './export';
-import { type Drawing, pathData } from './model';
+import { type Drawing, fullPath } from './model';
 
 export interface PictureOptions {
   readonly type: 'image/png' | 'image/jpeg';
@@ -7,6 +7,8 @@ export interface PictureOptions {
   readonly longSide: number;
   /** PNG only: JPEG has no transparency. */
   readonly transparent: boolean;
+  /** Draw no line thinner than this many pixels. */
+  readonly thinnest?: number;
 }
 
 /** Paint the drawing at its own export size, straight from the curves, so nothing is enlarged from the screen. */
@@ -28,8 +30,8 @@ export async function toPicture(d: Drawing, o: PictureOptions): Promise<Blob> {
   for (const c of d.curves) {
     if (!c.visible) continue;
     g.strokeStyle = c.stroke;
-    g.lineWidth = c.strokeWidth;
-    g.stroke(new Path2D(pathData(c)));
+    g.lineWidth = Math.max(c.strokeWidth, (o.thinnest ?? 0) / scale);
+    g.stroke(new Path2D(fullPath(c)));
   }
   const blob = await new Promise<Blob | null>((done) => canvas.toBlob(done, o.type, 0.95));
   canvas.width = canvas.height = 0; // give the memory back at once

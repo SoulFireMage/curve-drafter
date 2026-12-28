@@ -1,13 +1,15 @@
 // The project file: everything needed to reopen a drawing with every node editable.
-import { type Curve, type CurveNode, type Drawing, type Grid, NO_GRID, REFERENCE, type Reference } from './model';
+import type { Axis } from './affine';
+import { type Curve, type CurveNode, type Drawing, type Grid, NO_GRID, NO_SYMMETRY, REFERENCE, type Reference, type Symmetry } from './model';
 import type { Vec } from './vec';
 
 const FORMAT = 'curve-drafter';
-const VERSION = 1;
+/** 2 has linked symmetrical lines, which version 1 would silently cut in half. Files without any stay at 1. */
+const VERSIONS = [1, 2];
 
 /** `picture` is the reference picture as a data URL, included when saving a file but not in the autosave. */
 export const saveProject = (drawing: Drawing, picture?: string): string =>
-  JSON.stringify({ format: FORMAT, version: VERSION, drawing, picture });
+  JSON.stringify({ format: FORMAT, version: drawing.curves.some((c) => c.mirror) ? 2 : 1, drawing, picture });
 
 /** The reference picture inside a project file, if there is a usable one. */
 export function pictureIn(text: string): string | null {
@@ -24,7 +26,7 @@ export function openProject(text: string): Drawing {
     throw new Error("That isn't a Curve Drafter file.");
   }
   if (!isObject(file) || file.format !== FORMAT) throw new Error("That isn't a Curve Drafter file.");
-  if (file.version !== VERSION) throw new Error('That file was made by a newer version. Reload this page and try again.');
+  if (!VERSIONS.includes(file.version as number)) throw new Error('That file was made by a newer version. Reload this page and try again.');
   try {
     return readDrawing(file.drawing);
   } catch {
@@ -69,7 +71,19 @@ function readCurve(v: unknown): Curve {
     strokeWidth: positive(c.strokeWidth),
     visible: flag(c.visible),
     locked: flag(c.locked),
+    mirror: c.mirror == null ? null : readAxis(c.mirror),
   };
+}
+
+function readAxis(v: unknown): Axis {
+  const [p, q] = list(v).map(readVec);
+  must(Math.hypot(q.x - p.x, q.y - p.y) > 1e-6, v);
+  return [p, q];
+}
+
+function readSymmetry(v: unknown): Symmetry {
+  const s = object(v);
+  return { on: flag(s.on), axis: oneOf(s.axis, 'x', 'y'), at: s.at === null ? null : number(s.at) };
 }
 
 function readReference(v: unknown): Reference {
@@ -101,8 +115,9 @@ function readDrawing(v: unknown): Drawing {
     width: positive(d.width),
     height: positive(d.height),
     curves,
-    // Files from before stage 3 have neither of these.
+    // Files from earlier stages lack some of these.
     reference: d.reference == null ? null : readReference(d.reference),
     grid: d.grid == null ? NO_GRID : readGrid(d.grid),
+    symmetry: d.symmetry == null ? NO_SYMMETRY : readSymmetry(d.symmetry),
   };
 }

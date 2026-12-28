@@ -1,7 +1,8 @@
 // Working out what to export, and the SVG itself. Pictures are painted in raster.ts.
+import { boxAround } from './affine';
 import { CROP_MARGIN, MAX_EXPORT_PIXELS, MAX_EXPORT_SIDE, MIN_EXPORT_SIDE } from './constants';
-import { extent } from './bezier';
-import { type Curve, type Drawing, pathData, segments } from './model';
+import { outlines } from './edit';
+import { type Curve, type Drawing, curveBox, pathData } from './model';
 import type { Box } from './view';
 
 export type Area = 'drawing' | 'page';
@@ -12,21 +13,13 @@ const shown = (d: Drawing): Curve[] => d.curves.filter((c) => c.visible);
 export function artworkBox(d: Drawing): Box | null {
   const curves = shown(d);
   if (!curves.length) return null;
-  let box: Box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-  for (const c of curves) {
-    const r = c.strokeWidth / 2;
-    for (const [a, b, e, f] of segments(c)) {
-      const [x0, x1] = extent(a.x, b.x, e.x, f.x);
-      const [y0, y1] = extent(a.y, b.y, e.y, f.y);
-      box = {
-        x0: Math.min(box.x0, x0 - r),
-        y0: Math.min(box.y0, y0 - r),
-        x1: Math.max(box.x1, x1 + r),
-        y1: Math.max(box.y1, y1 + r),
-      };
-    }
-  }
-  return box;
+  return boxAround(
+    curves.flatMap((c) => {
+      const r = c.strokeWidth / 2;
+      const b = curveBox(c);
+      return [{ x: b.x0 - r, y: b.y0 - r }, { x: b.x1 + r, y: b.y1 + r }];
+    }),
+  );
 }
 
 export function exportBox(d: Drawing, area: Area): Box {
@@ -75,7 +68,8 @@ export function toSvg(d: Drawing, area: Area): string {
   const w = f(b.x1 - b.x0);
   const h = f(b.y1 - b.y0);
   const used = new Set<string>();
-  const paths = shown(d).map((c) => {
+  const lines = shown(d).flatMap((c) => outlines(c).map((o, i) => (i ? { ...o, name: `${c.name} mirrored` } : o)));
+  const paths = lines.map((c) => {
     const base = c.name.trim().replace(/\s+/g, '-') || 'curve';
     let id = base;
     for (let n = 2; used.has(id); n++) id = `${base}-${n}`;

@@ -1,6 +1,6 @@
 // The File and Export panels.
 import type { App } from './app';
-import { FAINT_LINE_PX } from './constants';
+import { FAINT_LINE_PX, VISIBLE_LINE_PX } from './constants';
 import { type Area, exportBox, fileName, pixelSize, spillsOver, thinnestLine, toSvg } from './export';
 import type { Drawing } from './model';
 import { addPicture, blobFrom, pictureData } from './pictures';
@@ -128,6 +128,14 @@ export function exportPanel(app: App): void {
   /** The last file made, so a second tap on Share is instant. */
   let made: { key: string; drawing: Drawing; file: File } | null = null;
   let busy = false;
+  let keepThin = false;
+  /** In force only while the button for it is showing. */
+  let thinnest = 0;
+  const keep = $<HTMLButtonElement>('#keep-thin');
+  keep.addEventListener('click', () => {
+    keepThin = !keepThin;
+    update();
+  });
 
   const format = choice<keyof typeof TYPES>('#format', 'png', () => update());
   const area = choice<Area>('#area', 'drawing', () => update());
@@ -151,6 +159,8 @@ export function exportPanel(app: App): void {
     if (!busy) note.textContent = '';
 
     const empty = thin === null;
+    const faint = picture && !empty && thin * px.scale < FAINT_LINE_PX;
+    thinnest = faint && keepThin ? VISIBLE_LINE_PX : 0;
     save.disabled = share.disabled = empty || busy;
     const lines: string[] = [];
     if (empty) lines.push('Nothing to export yet.');
@@ -158,14 +168,16 @@ export function exportPanel(app: App): void {
     else {
       lines.push(`${px.w} × ${px.h} pixels.`);
       if (Math.max(px.w, px.h) < longSide) lines.push('That is the largest this shape can go.');
-      lines.push(`The thinnest line will be ${(thin * px.scale).toFixed(1)} pixels wide.`);
+      if (!thinnest) lines.push(`The thinnest line will be ${(thin * px.scale).toFixed(1)} pixels wide.`);
     }
-    info.textContent = lines.join(' ');
-
     const warnings: string[] = [];
     if (area.value === 'page' && spillsOver(drawing)) warnings.push('Some lines go past the edge of the page and will be cut off.');
     bigger.hidden = true;
-    if (picture && !empty && thin * px.scale < FAINT_LINE_PX) {
+    keep.hidden = !faint;
+    keep.setAttribute('aria-pressed', String(keepThin));
+    if (faint && keepThin) lines.push(`No line will be thinner than ${VISIBLE_LINE_PX} pixels.`);
+    info.textContent = lines.join(' ');
+    if (faint && !keepThin) {
       const need = Math.ceil((2 * Math.max(box.x1 - box.x0, box.y1 - box.y0)) / thin / 64) * 64;
       const best = pixelSize(box, need);
       const target = Math.max(best.w, best.h);
@@ -175,7 +187,7 @@ export function exportPanel(app: App): void {
         bigger.textContent = `Use ${target} pixels instead`;
         bigger.onclick = () => setSize(target);
       } else {
-        warnings.push('The thinnest lines may look faint, even at the largest size. Make them wider if they matter.');
+        warnings.push('The thinnest lines may look faint, even at the largest size.');
       }
     }
     warning.textContent = warnings.join(' ');
@@ -186,10 +198,11 @@ export function exportPanel(app: App): void {
   async function make(): Promise<File> {
     const { drawing } = app.state;
     const [kind, include, transparent, side] = [format.value, area.value, background.value === 'none', longSide];
-    const key = [kind, include, transparent, side].join();
+    const least = thinnest;
+    const key = [kind, include, transparent, side, least].join();
     if (made?.key === key && made.drawing === drawing) return made.file;
     const type = TYPES[kind];
-    const body = type === 'image/svg+xml' ? toSvg(drawing, include) : await toPicture(drawing, { type, area: include, longSide: side, transparent });
+    const body = type === 'image/svg+xml' ? toSvg(drawing, include) : await toPicture(drawing, { type, area: include, longSide: side, transparent, thinnest: least });
     const file = new File([body], `${fileName(drawing.name)}.${kind === 'jpeg' ? 'jpg' : kind}`, { type });
     made = { key, drawing, file };
     return file;

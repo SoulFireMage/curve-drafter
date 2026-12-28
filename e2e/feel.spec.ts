@@ -23,7 +23,7 @@ test('nodes and handles drag, one undo step each', async () => {
   await penDrag([[x, y], [x + 3, y + 2]]); // under the threshold: a tap, which shows the handles
   expect(await shape()).toBe(original);
   await expect(page.locator('.handle')).toHaveCount(2);
-  await penDrag([[x, y], [x + 8, y], [x + 30, y + 25], [x + 48, y + 40]]);
+  await penDrag([[x, y], [x + 6, y], [x + 30, y + 25], [x + 46, y + 40]]);
   const moved = await centreOf('.node >> nth=1');
   expect(moved[0] - x).toBeCloseTo(40, 0);
   expect(moved[1] - y).toBeCloseTo(40, 0);
