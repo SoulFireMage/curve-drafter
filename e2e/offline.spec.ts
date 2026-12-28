@@ -7,7 +7,7 @@ import { extname, join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
 
 const TYPES: Record<string, string> = {
-  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json',
+  '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json',
 };
 let root: string;
 let server: Server;
@@ -54,10 +54,11 @@ async function publish(name: string, broken = false) {
   const page = (await readFile('dist/index.html', 'utf8')).replace('<title>Curve Drafter', `<title>${name}`);
   await writeFile(join(root, 'index.html'), broken ? `${page}<!-- half done -->` : page);
   const fingerprint = (s: string | Buffer) => `sha256-${createHash('sha256').update(s).digest('base64')}`;
-  const worker = await readFile('dist/sw.js', 'utf8');
+  const worker = await readFile('dist/sw.mjs', 'utf8');
   const old = fingerprint(await readFile('dist/index.html'));
   expect(worker).toContain(old);
-  await writeFile(join(root, 'sw.js'), worker.replace(old, fingerprint(page)).replace(/VERSION = '\w+'/, `VERSION = '${name}'`));
+  // sw.js is left as it was, as Cloudflare would for four hours.
+  await writeFile(join(root, 'sw.mjs'), worker.replace(old, fingerprint(page)).replace(/VERSION = '\w+'/, `VERSION = '${name}'`));
 }
 const lookAgain = (page: Page) => page.evaluate(async () => void (await (await navigator.serviceWorker.ready).update().catch(() => {})));
 
@@ -181,6 +182,48 @@ test('a half-published version is never used', async ({ page }) => {
   await page.reload();
   await ready(page);
   await expect(page).toHaveTitle('Curve Drafter');
+});
+
+/** Install a copy the way the first release did, from sw.js. */
+async function installFirst(page: Page) {
+  await page.goto(`${url}icon-192.png`);
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.register('/app/sw.js', { scope: '/app/' });
+    while (!(await navigator.serviceWorker.getRegistration('/app/'))?.active) await new Promise((done) => setTimeout(done, 50));
+  });
+}
+const running = (page: Page) => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL.split('/').pop()).catch(() => '');
+
+test('a copy installed from the first address moves to the new one', async ({ page }) => {
+  await installFirst(page);
+  await page.goto(url);
+  await ready(page);
+  expect(await running(page)).toBe('sw.js');
+  await draw(page);
+  await expect(page.locator('#update')).toBeVisible();
+  await page.locator('#update').click();
+  await expect.poll(() => running(page)).toBe('sw.mjs');
+  await ready(page);
+  await expect(page.locator('#curves path')).toHaveCount(1);
+  await expect(page.locator('#update')).toBeHidden();
+  await publish('newer');
+  await lookAgain(page);
+  await expect(page.locator('#update')).toBeVisible();
+});
+
+test('a copy from the first address opened without a connection moves once there is one', async ({ page }) => {
+  await installFirst(page);
+  const port = Number(new URL(url).port);
+  await unplug();
+  await page.goto(url);
+  await ready(page);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await expect(page.locator('#offline-note')).toContainText('without a connection');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#update')).toBeHidden();
+  await new Promise<void>((done) => server.listen(port, '127.0.0.1', done));
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await expect(page.locator('#update')).toBeVisible();
 });
 
 test('an install offer made while the drawing is still loading is kept', async ({ page }) => {
