@@ -25,6 +25,7 @@ The full specification is in [curve-drafter-brief.md](curve-drafter-brief.md). I
 - **File:** autosaves in the browser, and saves and opens project files.
 - **Export:** PNG or JPEG at a chosen size, with a warning when thin lines would look faint and an option to keep them visible, or SVG with named paths.
 
+- **Full screen:** hides the browser and the toolbars. Two small buttons stay: one brings the toolbars back over the drawing, the other undoes.
 - **Offline:** opens without a connection after the first visit, and installs as an app. A new version waits until it is asked for, or until the next launch.
 
 Still to come (stage 4): smooth cage curves, if wanted.

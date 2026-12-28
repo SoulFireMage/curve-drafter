@@ -27,6 +27,8 @@ export interface Surface {
   setBusy(busy: boolean): void;
   /** Put away open menus. True if there were any. */
   dismiss(): boolean;
+  /** The pen has gone far enough to be drawing a line, not tapping one. */
+  lineStarted(): void;
   /** Open the menu for the selected node, beside this point. */
   openMenu(at: Vec): void;
 }
@@ -138,14 +140,20 @@ export class Input {
     if (action.kind === 'draw') {
       const batch = e.getCoalescedEvents?.() ?? [];
       const points = (batch.length ? batch : [e]).map((c) => this.at(c));
-      action.travelled ||= points.some((q) => dist(q, start) >= DRAG_START_PX);
+      if (!action.travelled && points.some((q) => dist(q, start) >= DRAG_START_PX)) {
+        action.travelled = true;
+        this.surface.lineStarted();
+      }
       const inDoc = points.map((q) => toDoc(this.surface.view, q));
       action.points.push(...inDoc);
       this.ink.addInk(inDoc);
       return;
     }
     if (action.kind === 'line') {
-      action.travelled ||= dist(p, start) >= DRAG_START_PX;
+      if (!action.travelled && dist(p, start) >= DRAG_START_PX) {
+        action.travelled = true;
+        this.surface.lineStarted();
+      }
       action.to = p;
       const { view } = this.surface;
       if (action.travelled) this.ink.setLine(...this.app.snapLine(toDoc(view, start), toDoc(view, p), 1 / view.scale));

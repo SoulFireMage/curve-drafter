@@ -138,13 +138,13 @@ test('every tool stays reachable at any zoom, and Fit always returns', async () 
     await tool(name);
     await everyToolReachable();
   }
-  await tool('Fit to screen');
+  await tool('Fit');
   const fitted = await view();
   for (const [from, to, limit] of [[40, 300, 40], [300, 40, 0.1]]) {
     for (let i = 0; i < 6; i++) await pinch(mid, from, to);
     expect(await zoom()).toBeCloseTo(limit, 5);
     await everyToolReachable();
-    await tool('Fit to screen');
+    await tool('Fit');
     expect(await view()).toBe(fitted);
   }
 });

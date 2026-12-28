@@ -26,6 +26,7 @@ const popups = [menu, colours, mirrorMenu];
 const tools = [...document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]')];
 const sides = [...document.querySelectorAll<HTMLElement>('.side')];
 const bars = [...document.querySelectorAll<HTMLElement>('.bar')];
+const stripTools = button('#strip-tools');
 
 let view: View = { x: 0, y: 0, scale: 1 };
 let size: Size = { w: 0, h: 0 };
@@ -37,7 +38,7 @@ let changedSinceSave = (): void => {};
 /** Nothing works until the last drawing is back, so nothing done early can be overwritten by it. */
 function setInert(inert: boolean): void {
   for (const b of [...bars, ...popups, ...sides]) b.inert = inert;
-  $('#update').inert = inert;
+  $('#update').inert = $('#strip').inert = inert;
 }
 setInert(true);
 
@@ -66,6 +67,13 @@ function showControls(): void {
   const { state, curve, tool } = app;
   const shownStyle = app.shownStyle(view.scale);
   $('#app').dataset.tool = tool;
+  if (stripTools.dataset.tool !== tool) {
+    stripTools.dataset.tool = tool;
+    const shown = tools.find((b) => b.dataset.tool === tool)!;
+    stripTools.innerHTML = shown.innerHTML;
+    stripTools.setAttribute('aria-label', `${shown.textContent}: show or hide the toolbars`);
+  }
+  button('#strip-undo').disabled = !app.canUndo;
   button('#undo').disabled = !app.canUndo;
   button('#redo').disabled = !app.canRedo;
   if (slider.valueAsNumber !== app.detail) slider.value = String(app.detail);
@@ -110,6 +118,7 @@ function showControls(): void {
   button('#thinner').disabled = shownStyle.strokeWidth <= WIDTHS[0];
   button('#thicker').disabled = shownStyle.strokeWidth >= WIDTHS[WIDTHS.length - 1];
   hint.textContent = notice || hintText();
+  hint.classList.toggle('notice', !!notice);
 }
 
 function hintText(): string {
@@ -151,10 +160,17 @@ function contentBox(): Box {
   }
   return { x0, y0, x1, y1 };
 }
+function plainFit({ w, h }: Size): View {
+  const strip = $('#app').dataset.full ? $('#strip').offsetLeft + $('#strip').offsetWidth : 0;
+  const v = fitView(contentBox(), { w: w - strip, h });
+  return { ...v, x: v.x + strip };
+}
 function fit(): void {
   dismiss();
+  // Toolbars lying over the drawing would hide its edges.
+  if ($('#app').dataset.full) setFull('clear');
   fitted = true;
-  view = fitView(contentBox(), size);
+  view = plainFit(size);
   redraw();
 }
 
@@ -172,17 +188,19 @@ function popUp(el: HTMLElement, at: Vec): void {
   const gap = 24;
   const pad = 8;
   const { offsetWidth: w, offsetHeight: h } = el;
+  // In full screen the toolbars lie over the drawing.
+  const [top, bottom] = $('#app').dataset.full === 'tools' ? bars.map((b) => b.offsetHeight) : [0, 0];
   const right = at.x + gap + w + pad <= size.w;
   const x = right ? at.x + gap : at.x - gap - w;
   el.style.left = `${Math.max(pad, Math.min(size.w - w - pad, x))}px`;
-  el.style.top = `${Math.max(pad, Math.min(size.h - h - pad, at.y - h / 2))}px`;
+  el.style.top = `${Math.max(top + pad, Math.min(size.h - bottom - h - pad, at.y - h / 2))}px`;
 }
 
 new ResizeObserver(() => {
   const r = svg.getBoundingClientRect();
   const next = { w: r.width, h: r.height };
   if (!next.w || !next.h) return;
-  if (fitted) view = fitView(contentBox(), next);
+  if (fitted) view = plainFit(next);
   else view = resizeView(view, size, next);
   size = next;
   dismiss();
@@ -200,6 +218,44 @@ const onTap = (q: string, act: () => void) =>
 onTap('#undo', () => app.undo());
 onTap('#redo', () => app.redo());
 onTap('#fit', fit);
+
+/** Off, or full screen with the toolbars away ('clear') or lying over the drawing ('tools'). */
+function setFull(full: 'clear' | 'tools' | null): void {
+  dismiss();
+  if (full) $('#app').dataset.full = full;
+  else delete $('#app').dataset.full;
+  button('#full').setAttribute('aria-pressed', String(!!full));
+  stripTools.setAttribute('aria-expanded', String(full === 'tools'));
+  // Whatever was just put away can't keep the keyboard's place.
+  const at = document.activeElement;
+  if (full === 'clear' && at?.closest('.bar, .side')) stripTools.focus({ preventScroll: true });
+  if (!full && at?.closest('#strip')) button('#full').focus({ preventScroll: true });
+}
+onTap('#full', () => {
+  if ($('#app').dataset.full) {
+    setFull(null);
+    if (document.fullscreenElement) void document.exitFullscreen();
+  } else {
+    setFull('clear');
+    // Where the browser won't give up its own bars, putting ours away still helps.
+    void document.documentElement
+      .requestFullscreen?.({ navigationUI: 'hide' })
+      .then(() => {
+        if (!$('#app').dataset.full) return document.exitFullscreen(); // turned off again before it was granted
+      })
+      .catch(() => {});
+  }
+});
+// The Back gesture leaves full screen too, and so can Android when it opens a file list.
+document.addEventListener('fullscreenchange', () => document.fullscreenElement || setFull(null));
+stripTools.addEventListener('click', () => setFull($('#app').dataset.full === 'tools' ? 'clear' : 'tools'));
+onTap('#strip-undo', () => app.undo());
+const measure = new ResizeObserver(() => {
+  // While they are hidden, keep the last heights, ready for when they come back.
+  if (bars[0].offsetHeight) $('#app').style.setProperty('--over-top', `${bars[0].offsetHeight}px`);
+  if (bars[1].offsetHeight) $('#app').style.setProperty('--over-bottom', `${bars[1].offsetHeight}px`);
+});
+for (const b of bars) measure.observe(b);
 for (const b of tools) {
   b.addEventListener('click', () => {
     dismiss();
@@ -341,6 +397,8 @@ new Input(svg, app, renderer, {
     setInert(busy);
   },
   dismiss,
+  // Adjust and Move keep needing their toolbars, so only a new line puts them away.
+  lineStarted: () => $('#app').dataset.full === 'tools' && setFull('clear'),
   openMenu: (at) => {
     showControls();
     popUp(menu, at);

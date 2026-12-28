@@ -78,6 +78,8 @@ for (const font of ['', 'Verdana, "DejaVu Sans"']) {
     for (const w of [width, width - 32]) {
       await page.setViewportSize({ width: w, height });
       await settle();
+      const squeezed = await page.locator('#top button').evaluateAll((all) => all.filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.id));
+      expect(squeezed).toEqual([]);
       const steady = await barHeight();
       for (const name of ['Draw', 'Line', 'Adjust', 'Move']) {
         await tool(name);
