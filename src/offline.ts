@@ -31,6 +31,20 @@ export async function startOnNewest(): Promise<boolean> {
   }
 }
 
+// Chrome may offer to install before the last drawing is back, and doesn't repeat itself, so listen from the start.
+let offer: (Event & { prompt(): Promise<unknown> }) | null = null;
+const install = $<HTMLButtonElement>('#install');
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault(); // offer it in the File panel instead of over the drawing
+  offer = e as typeof offer;
+  install.hidden = false;
+});
+window.addEventListener('appinstalled', () => (install.hidden = true));
+install.addEventListener('click', () => {
+  install.hidden = true; // Chrome allows each offer to be used once
+  void offer?.prompt();
+});
+
 export interface Saving {
   /** Everything drawn is stored. */
   readonly safe: boolean;
@@ -41,19 +55,6 @@ export interface Saving {
 /** Keep the offline copy up to date. `saving` says whether it is safe to reload. */
 export function keepOffline(saving: () => Saving, finish: () => void, tell: (text: string) => void): void {
   const note = $('#offline-note');
-  const install = $<HTMLButtonElement>('#install');
-  let offer: (Event & { prompt(): Promise<unknown> }) | null = null;
-  window.addEventListener('beforeinstallprompt', (e) => {
-    e.preventDefault(); // offer it in the File panel instead of over the drawing
-    offer = e as typeof offer;
-    install.hidden = false;
-  });
-  window.addEventListener('appinstalled', () => (install.hidden = true));
-  install.addEventListener('click', () => {
-    install.hidden = true; // Chrome allows each offer to be used once
-    void offer?.prompt();
-  });
-
   const container = workers();
   if (!container) return;
 

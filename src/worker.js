@@ -3,10 +3,10 @@
 const VERSION = '__VERSION__';
 const FILES = __FILES__; // [path, fingerprint]
 
-// Other apps share this domain, so only ever touch caches with this name.
-const PREFIX = 'curve-drafter-';
-const CACHE = PREFIX + VERSION;
 const HOME = new URL('./', self.location).href;
+// Other apps, and perhaps other copies of this one, share the domain, so only ever touch caches with this name and path.
+const PREFIX = `curve-drafter:${new URL(HOME).pathname}:`;
+const CACHE = PREFIX + VERSION;
 
 self.addEventListener('install', (e) => {
   // All or nothing. The fingerprints stop files from two versions being mixed while a new one is still being published.

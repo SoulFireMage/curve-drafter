@@ -81,7 +81,8 @@ test('a new version is offered, and taken without losing the drawing', async ({ 
   await page.goto(url);
   await ready(page);
   await kept(page);
-  await page.evaluate(() => caches.open('another-app')); // the domain is shared
+  // The domain is shared, perhaps even with another copy of this app.
+  await page.evaluate(() => Promise.all([caches.open('another-app'), caches.open('curve-drafter:/preview/:old')]));
   await page.reload();
   await ready(page);
   await publish('newer');
@@ -97,7 +98,7 @@ test('a new version is offered, and taken without losing the drawing', async ({ 
   await ready(page);
   await expect(page.locator('#curves path')).toHaveCount(1);
   await expect(update).toBeHidden();
-  await expect.poll(() => versions(page)).toEqual(['another-app', 'curve-drafter-newer']);
+  await expect.poll(() => versions(page)).toEqual(['another-app', 'curve-drafter:/app/:newer', 'curve-drafter:/preview/:old']);
 });
 
 test('an update is held back while the drawing cannot be saved', async ({ page }) => {
@@ -180,6 +181,40 @@ test('a half-published version is never used', async ({ page }) => {
   await page.reload();
   await ready(page);
   await expect(page).toHaveTitle('Curve Drafter');
+});
+
+test('an install offer made while the drawing is still loading is kept', async ({ page }) => {
+  await page.addInitScript(() => {
+    // Chrome's offer, sent the moment the page's own code has started.
+    const early = new MutationObserver(() => {
+      if (document.querySelector('html[data-ready]')) return;
+      if (!document.querySelector('#overlay')) return;
+      early.disconnect();
+      window.dispatchEvent(new Event('beforeinstallprompt', { cancelable: true }));
+      (window as any).offeredEarly = !document.documentElement.hasAttribute('data-ready');
+    });
+    early.observe(document, { childList: true, subtree: true });
+  });
+  await page.goto(url);
+  await ready(page);
+  expect(await page.evaluate(() => (window as any).offeredEarly)).toBe(true);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await expect(page.locator('#install')).toBeVisible();
+});
+
+test('undo from the keyboard waits while an update is taken', async ({ page }) => {
+  await page.goto(url);
+  await ready(page);
+  await draw(page);
+  const count = page.locator('#curves path');
+  await expect(count).toHaveCount(1);
+  await page.evaluate(() => void (document.querySelector<HTMLElement>('#app')!.inert = true));
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(100);
+  await expect(count).toHaveCount(1);
+  await page.evaluate(() => void (document.querySelector<HTMLElement>('#app')!.inert = false));
+  await page.keyboard.press('Control+z');
+  await expect(count).toHaveCount(0);
 });
 
 test('can be installed as an app', async ({ page }) => {

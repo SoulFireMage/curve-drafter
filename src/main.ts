@@ -302,7 +302,7 @@ for (const type of ['contextmenu', 'selectstart', 'dragstart', 'gesturestart']) 
 }
 document.addEventListener('wheel', (e) => e.ctrlKey && e.preventDefault(), { passive: false });
 document.addEventListener('keydown', (e) => {
-  if (!(e.ctrlKey || e.metaKey) || bars[0].inert || typing(e) || document.querySelector('dialog[open]')) return;
+  if (!(e.ctrlKey || e.metaKey) || $('#app').inert || bars[0].inert || typing(e) || document.querySelector('dialog[open]')) return;
   const key = e.key.toLowerCase();
   if (key !== 'z' && key !== 'y') return;
   e.preventDefault();
