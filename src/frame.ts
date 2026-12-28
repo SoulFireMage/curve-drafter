@@ -22,27 +22,27 @@ export function inFrame({ corners: [a, b, , d] }: Frame, p: Vec): boolean {
 /** Clear of the edges of the drawing area, so a finger or pen can reach it. */
 const EDGE_PX = 24;
 
-/** The first point on the way from a to b that is on screen and not `covered`, or a if there is none. */
-function firstInReach(a: Vec, b: Vec, size: Size, covered: (p: Vec) => boolean): Vec {
+/** The first point on the way from a to b that is on screen and not `taken`. */
+function firstInReach([a, b]: readonly [Vec, Vec], size: Size, taken: (p: Vec) => boolean): Vec | null {
   let [from, to] = [0, 1];
   for (const [p, q, end] of [[a.x, b.x, size.w], [a.y, b.y, size.h]]) {
     const [lo, hi] = [EDGE_PX, end - EDGE_PX];
     if (Math.abs(q - p) < 1e-9) {
-      if (p < lo || p > hi) return a;
+      if (p < lo || p > hi) return null;
       continue;
     }
     const [t0, t1] = [(lo - p) / (q - p), (hi - p) / (q - p)];
     from = Math.max(from, Math.min(t0, t1));
     to = Math.min(to, Math.max(t0, t1));
   }
-  if (from > to) return a;
+  if (from > to) return null;
   // What is left is no longer than the screen, so looking every few pixels is quick.
   const steps = Math.ceil(((to - from) * dist(a, b)) / 8);
   for (let i = 0; i <= steps; i++) {
     const p = lerp(a, b, from + ((to - from) * i) / Math.max(1, steps));
-    if (!covered(p)) return p;
+    if (!taken(p)) return p;
   }
-  return lerp(a, b, from);
+  return null;
 }
 
 /** Follows the drag in progress unless `still`. */
@@ -68,8 +68,18 @@ export function frameOf(app: App, view: View, size: Size, still = false): Frame 
   if (!reachable(above)) {
     if (reachable(below)) [turner, arm] = [below, on(outer.y1)];
     else {
-      const middle = on((outer.y0 + outer.y1) / 2);
-      turner = firstInReach(on(outer.y0), on(outer.y1), size, (p) => covered(p) || dist(p, middle) < FRAME_MIDDLE_PX);
+      const [c0, c1, c2, c3] = corners(outer).map((p) => apply(turn, p));
+      const half = (p: Vec, q: Vec) => lerp(p, q, 0.5);
+      const middle = half(c0, c2);
+      // Leave room to drag the middle, and to reach the corners.
+      const taken = (p: Vec) => covered(p) || [middle, c0, c1, c2, c3].some((q) => dist(p, q) < FRAME_MIDDLE_PX);
+      // Down the middle for choice, then across it, then along the edges.
+      const ways: [Vec, Vec][] = [[half(c0, c1), half(c3, c2)], [half(c0, c3), half(c1, c2)], [c0, c1], [c3, c2], [c0, c3], [c1, c2]];
+      ways.some((way, i) => {
+        const p = firstInReach(way, size, taken);
+        if (p) [turner, arm] = [p, i ? p : way[0]];
+        return p;
+      });
     }
   }
   const { motion } = app;

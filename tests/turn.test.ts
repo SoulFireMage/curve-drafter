@@ -103,6 +103,17 @@ describe('moving things on a turned page', () => {
     expect(dist(f.turner, toScreen(view, { x: 200, y: 150 }))).toBeGreaterThan(40);
     expect(Math.max(f.turner.x - 776, f.turner.y - 576)).toBeLessThan(0.1);
   });
+  it('the turning handle uses another part of the frame when its middle is under a panel', () => {
+    const app = new App(() => {});
+    app.addLine({ x: 350, y: 200 }, { x: 950, y: 400 }, 1);
+    app.setTool('move');
+    if (!app.pickedCurves.length) app.pickAll();
+    const panel = { x0: 460, y0: 0, x1: 800, y1: 600 };
+    const { turner, corners } = frameOf(app, { x: 0, y: 0, scale: 1 }, { ...size, covered: [panel] })!;
+    expect(turner.x).toBeGreaterThan(24);
+    expect(turner.x).toBeLessThan(460);
+    for (const c of corners) expect(dist(turner, c)).toBeGreaterThan(40);
+  });
   it('a box picks what is inside it as seen on screen', () => {
     const app = picked();
     app.pick([]);

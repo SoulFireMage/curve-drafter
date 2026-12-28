@@ -44,8 +44,8 @@ export class Input {
   /** Touches to disregard until they lift: they were down when the pen landed, or landed after it. */
   private ignored = new Set<number>();
   private gesture: { before: View; at: number; moving: boolean; start: Vec } | null = null;
-  /** How far the two fingers now down have twisted, and the page's angle when they began. */
-  private twisting: { by: number; from: number } | null = null;
+  /** How far the two fingers now down have twisted, the last such reading that was beyond doubt, and the page's angle when they began. */
+  private twisting: { by: number; sure: number; from: number } | null = null;
   private lastTap: { node: number; at: number } | null = null;
   private pickedAt = -Infinity;
   private middle: { id: number; at: Vec } | null = null;
@@ -366,10 +366,12 @@ export class Input {
   /** Two fingers zoom, move and, once they have clearly twisted, turn the page. */
   private pinch(a0: Vec, b0: Vec, a1: Vec, b1: Vec): void {
     const { view } = this.surface;
-    const t = (this.twisting ??= { by: 0, from: view.angle ?? 0 });
+    const t = (this.twisting ??= { by: 0, sure: 0, from: view.angle ?? 0 });
     const by = twist(a0, b0, a1, b1);
-    // In a very fast slide one finger can seem to pass the other. No hand turns that far at once, so don't count it round.
-    t.by = Math.abs(by) > 90 ? wrapAngle(t.by + by) : t.by + by;
+    // In a very fast slide one finger can seem to pass the other, and which way round is anyone's guess. No hand turns
+    // that far at once, so take whichever reading is closest to the last sure one.
+    if (Math.abs(by) > 90) t.by = t.sure + wrapAngle(t.by + by - t.sure);
+    else t.sure = t.by += by;
     // Only the total counts. The browser reports one finger at a time, so a fast slide looks like a twist until the
     // other finger catches up, and must then leave no trace.
     const past = Math.max(0, Math.abs(t.by) - TWIST_START_DEG);

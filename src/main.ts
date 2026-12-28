@@ -66,7 +66,7 @@ function redraw(): void {
 function coveredBy(): Box[] {
   if (app.tool !== 'move') return [];
   const area = stage.getBoundingClientRect();
-  const over = [$('#straighten'), $('#strip'), ...sides, ...($('#app').dataset.full === 'tools' ? bars : [])];
+  const over = [$('#straighten'), $('#update'), $('#strip'), ...sides, ...($('#app').dataset.full === 'tools' ? bars : [])];
   return over
     .map((e) => e.getBoundingClientRect())
     .filter((b) => b.width)
@@ -366,9 +366,9 @@ bindSlider($('#track'), {
 });
 
 const refreshSides = sidePanels(app, dismiss);
-// Opening or closing one changes where the Move tool's handles can go.
-const sideShown = new ResizeObserver(redraw);
-for (const s of sides) sideShown.observe(s);
+// Showing or hiding one of these changes where the Move tool's handles can go.
+const shown = new ResizeObserver(redraw);
+for (const e of [...sides, $('#update')]) shown.observe(e);
 filePanel(app, (message) => {
   fit();
   notice = message;

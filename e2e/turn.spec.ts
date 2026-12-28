@@ -96,6 +96,24 @@ test('a flick so fast that one finger seems to pass the other does not tilt the 
   }
 });
 
+test('a fast slide after more than half a turn keeps the angle, whichever finger is heard first', async () => {
+  const results: number[] = [];
+  for (const order of [[1, 2], [2, 1]]) {
+    const at = (type: 'pointermove' | 'pointerup', deg: number, dx: number, dy: number) =>
+      order.map((id) => {
+        const a = ((deg + (id === 1 ? 180 : 0)) * Math.PI) / 180;
+        return [type, id, 50 * Math.cos(a) + dx, 50 * Math.sin(a) + dy] as [typeof type, number, number, number];
+      });
+    const along = (220 * Math.PI) / 180;
+    const [dx, dy] = [150 * Math.cos(along) - 10 * Math.sin(along), 150 * Math.sin(along) + 10 * Math.cos(along)];
+    const turning = Array.from({ length: 22 }, (_, i) => at('pointermove', (i + 1) * 10, 0, 0));
+    await fingers([down, ...turning, at('pointermove', 220, dx, dy), at('pointerup', 220, dx, dy)]);
+    results.push(await angle());
+    await tool('Fit');
+  }
+  expect(results).toEqual([expect.closeTo(-150, 1), expect.closeTo(-150, 1)]); // 220, less 10, is -150
+});
+
 test('the turning handle moves out from under a side panel', async () => {
   await penDrag(wave());
   await tool('Move');
@@ -105,6 +123,28 @@ test('the turning handle moves out from under a side panel', async () => {
   const panel = (await page.locator('#page-panel').boundingBox())!;
   const [x] = await centreOf('.turner');
   expect(x).toBeLessThan(panel.x);
+});
+
+test('the turning handle moves out from under the update button when it appears', async () => {
+  await penDrag(wave());
+  await tool('Move');
+  const place = async () => (await page.locator('#update').boundingBox())!;
+  const show = (on: boolean) => page.locator('#update').evaluate((e, value) => e.style.setProperty('display', value, 'important'), on ? 'inline-flex' : 'none');
+  await show(true);
+  const u = await place();
+  await show(false);
+  // Drag the line until its turning handle is where the button will be.
+  const t = await centreOf('.turner');
+  const from = await centreOf('#frame');
+  const by: P = [u.x + u.width / 2 - t[0], u.y + u.height / 2 - t[1]];
+  await touch('touchStart', [from]);
+  for (const k of [0.1, 0.5, 1]) await touch('touchMove', [[from[0] + by[0] * k, from[1] + by[1] * k]]);
+  await touch('touchEnd', []);
+  await show(true);
+  await expect.poll(async () => {
+    const [x, y] = await centreOf('.turner');
+    return x > u.x && x < u.x + u.width && y > u.y && y < u.y + u.height;
+  }).toBe(false);
 });
 
 test('a quick twist still counts when the fingers lift at once', async () => {

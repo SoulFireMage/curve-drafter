@@ -79,7 +79,7 @@ export const FRAME_PAD_PX = 14;
 /** The frame is never smaller than this, so there is always room to grab the middle. */
 export const FRAME_MIN_PX = 120;
 export const ROTATE_ARM_PX = 44;
-/** Room to take hold of the middle of the frame, which the turning handle must leave clear. */
+/** Room to take hold of the middle of the frame, or a corner, which the turning handle must leave clear. */
 export const FRAME_MIDDLE_PX = 44;
 /** Turning clicks into place near every multiple of this. */
 export const ROTATE_STEP_DEG = 15;
