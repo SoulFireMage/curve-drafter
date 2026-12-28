@@ -9,7 +9,7 @@ function sample(): App {
   const app = new App(() => {});
   app.addStroke(stroke(200), 0.37);
   app.setTool('adjust');
-  app.select(app.state.curveId, 1);
+  app.select(app.curveId, 1);
   app.setNodeType('auto');
   app.toggleClosed(10);
   app.addLine({ x: 10, y: 20 }, { x: 300, y: 20 }, 1);
@@ -34,6 +34,7 @@ describe('project file', () => {
       (d: any) => (d.drawing.curves[0].nodes[0].p.x = null),
       (d: any) => (d.drawing.curves[0].stroke = '"/><script>'),
       (d: any) => (d.drawing.curves[1].id = d.drawing.curves[0].id),
+      (d: any) => (d.drawing.curves[0].id = '#reference'),
       (d: any) => (d.drawing.curves[0].nodes = []),
       (d: any) => delete d.drawing.width,
     ]) expect(() => openProject(bend(f))).toThrow('damaged');
@@ -85,13 +86,13 @@ describe('app', () => {
       () => app.setStyle({ stroke: '#ff0000' }),
       () => app.toggleClosed(1),
       () => app.toggleClosed(1),
-      () => (app.select(app.state.curveId, 2), app.deleteNode()),
+      () => (app.select(app.curveId, 2), app.deleteNode()),
       () => app.addLine({ x: 0, y: 0 }, { x: 90, y: 0 }, 1),
       () => app.addNodeAt({ x: 45, y: 0 }),
       () => (app.previewHandleMove(1, 'hOut', { x: 3, y: 30 }), app.finish()),
       () => app.deleteNode(),
       () => app.rename('Ship'),
-      () => app.deleteCurve(),
+      () => app.deletePicked(),
       () => app.addStroke(stroke(500), 1),
       () => (app.previewDetail(100), app.finish()),
       () => app.replaceDrawing(null),

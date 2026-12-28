@@ -8,7 +8,7 @@ The full specification is in [curve-drafter-brief.md](curve-drafter-brief.md). I
 
 ## Status
 
-**Stage 1 (feel test)** was approved on the tablet. **Stage 2 (usable)** is built and waiting for feedback:
+**Stages 1 (feel test) and 2 (usable)** were approved on the tablet. **Stage 3 (starship-ready)** is built and waiting for feedback:
 
 - **Pen draws and edits, fingers navigate.** One finger pans, two pinch-zoom. A resting palm is ignored.
 - **Draw:** a freehand stroke becomes a smooth curve with few nodes. The hooks a pen leaves as it lands and lifts are trimmed. **Detail** refits the newest curve until you reshape it.
@@ -16,10 +16,13 @@ The full specification is in [curve-drafter-brief.md](curve-drafter-brief.md). I
 - **Adjust:** tap a line to select it, and tap it again to add a node. Drag nodes and handles. **Round** and **Sharp** switch the selected node; a long press or double tap opens the full menu. Circles are round nodes, squares are sharp ones.
 - **Close loop** merges ends that nearly meet, or joins distant ones with a straight side. **Open loop** cuts at the selected node.
 - **Width** and **Colour** for each line, and for new ones.
+- **Move:** tap lines to pick them, or drag a box round them. Drag to move, use the corners to resize and the round handle to turn. **Duplicate**, **Mirror** (a mirrored copy, or a flip in place), **Join** two open lines, **Delete**.
+- **Lines:** a list, front line first, to rename, hide, lock and reorder. Names become ids in the SVG.
+- **Page:** a picture to trace over (never exported), a grid with optional snapping, and the page size.
 - **File:** autosaves in the browser, and saves and opens project files.
 - **Export:** PNG or JPEG at a chosen size, with a warning when thin lines would look faint, or SVG with named paths.
 
-Still to come: reference picture, list of lines, move/scale/rotate, mirror, joining lines, grid (stage 3); smooth cage curves, offline install (stage 4).
+Still to come (stage 4): smooth cage curves, offline install, a pen that thins as you zoom, and drawing with symmetry. See the end of the brief.
 
 ## Tuning the feel
 
@@ -27,10 +30,11 @@ Every threshold (drag distance, grab radius, hook length, corner sharpness, fit 
 
 ## Layout
 
-- `vec`, `bezier`, `stroke`, `fit`, `model`, `edit`, `view`: pure geometry, no DOM.
+- `vec`, `bezier`, `stroke`, `fit`, `model`, `edit`, `affine`, `view`: pure geometry, no DOM.
 - `app`, `history`: state and undo. `project`: the file format. `export`: export sizes and SVG.
 - `input`: pen, touch and mouse. `render`: the drawing on screen. `raster`: PNG and JPEG.
-- `storage`, `autosave`: IndexedDB. `panels`: File and Export. `main`: wiring.
+- `storage`, `autosave`: IndexedDB. `pictures`: reference pictures.
+- `frame`: the Move tool's frame. `panels`: File and Export. `side`: Lines and Page. `slider`: pen-friendly sliders. `main`: wiring.
 
 No runtime dependencies. Paper.js, bezier-js and fit-curve were considered; the fitting needed here is one short file, and it needed its own corner detection and hook trimming, so a library would have added more than it saved.
 

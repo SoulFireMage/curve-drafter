@@ -3,7 +3,8 @@ import type { App } from './app';
 import { FAINT_LINE_PX } from './constants';
 import { type Area, exportBox, fileName, pixelSize, spillsOver, thinnestLine, toSvg } from './export';
 import type { Drawing } from './model';
-import { openProject, saveProject } from './project';
+import { addPicture, blobFrom, pictureData } from './pictures';
+import { openProject, pictureIn, saveProject } from './project';
 import { toPicture } from './raster';
 
 const $ = <T extends HTMLElement>(q: string): T => document.querySelector<T>(q)!;
@@ -18,7 +19,7 @@ function download(file: File): void {
 }
 
 /** Tapping outside a panel, or Done, closes it. Android's Back button does too. */
-function panel(id: string): HTMLDialogElement {
+export function panel(id: string): HTMLDialogElement {
   const d = $<HTMLDialogElement>(id);
   d.addEventListener('click', (e) => {
     if (e.target === d || (e.target as Element).closest('[data-close]')) d.close();
@@ -55,16 +56,25 @@ export function filePanel(app: App, opened: (message: string) => void): void {
     app.finish();
     name.value = app.state.drawing.name;
     note.textContent = '';
+    warned = false;
     d.showModal();
     d.focus(); // not the name box, which would bring up the keyboard
   });
   const rename = () => app.rename(name.value.trim() || 'My drawing');
   name.addEventListener('change', rename);
   name.addEventListener('keydown', (e) => e.key === 'Enter' && name.blur());
-  $('#save-file').addEventListener('click', () => {
+  let warned = false;
+  let request = 0;
+  $('#save-file').addEventListener('click', async () => {
     rename();
     const { drawing } = app.state;
-    const file = new File([saveProject(drawing)], `${fileName(drawing.name)}.curves.json`, { type: 'application/json' });
+    const picture = drawing.reference ? await pictureData(drawing.reference.image).catch(() => undefined) : undefined;
+    if (drawing.reference && !picture && !warned) {
+      warned = true;
+      note.textContent = 'The picture you were tracing is missing, so the file would not include it. Add it again under Page, or tap Save a file again to save without it.';
+      return;
+    }
+    const file = new File([saveProject(drawing, picture)], `${fileName(drawing.name)}.curves.json`, { type: 'application/json' });
     download(file);
     note.textContent = `Saved as ${file.name} in your downloads.`;
   });
@@ -73,16 +83,30 @@ export function filePanel(app: App, opened: (message: string) => void): void {
     const file = picker.files?.[0];
     picker.value = '';
     if (!file) return;
+    const mine = ++request;
+    note.textContent = 'Opening…';
     try {
-      const drawing = openProject(await file.text());
+      const text = await file.text();
+      let drawing = openProject(text);
+      let lost = false;
+      if (drawing.reference) {
+        const picture = pictureIn(text);
+        const added = picture ? await blobFrom(picture).then(addPicture).catch(() => null) : null;
+        lost = !added;
+        drawing = { ...drawing, reference: added && { ...drawing.reference, image: added.id } };
+      }
+      if (mine !== request) return; // no longer wanted
       app.replaceDrawing(drawing);
       d.close();
-      opened(`Opened ${drawing.name}. Undo brings back the last drawing.`);
+      opened(`Opened ${drawing.name}${lost ? ', but its tracing picture was missing' : ''}. Undo brings back the last drawing.`);
     } catch (e) {
-      note.textContent = e instanceof Error ? e.message : 'That file could not be opened.';
+      if (mine === request) note.textContent = e instanceof Error ? e.message : 'That file could not be opened.';
     }
   });
+  // Closing the panel, or starting afresh, calls off a file that is still opening.
+  d.addEventListener('close', () => request++);
   $('#new-drawing').addEventListener('click', () => {
+    request++;
     app.replaceDrawing(null);
     d.close();
     opened('New drawing. Undo brings back the last one.');

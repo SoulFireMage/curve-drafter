@@ -1,12 +1,15 @@
 import './style.css';
-import { App, type Tool } from './app';
+import { App, type Side, type Tool } from './app';
 import { autosave } from './autosave';
-import { CLOSE_MERGE_PX, WIDTHS } from './constants';
+import { CLOSE_MERGE_PX, COPY_OFFSET_PX, WIDTHS } from './constants';
 import { isOpenEnd } from './edit';
 import { Input } from './input';
 import { type NodeType, segments } from './model';
 import { exportPanel, filePanel } from './panels';
+import { loadPicture } from './pictures';
 import { Renderer } from './render';
+import { sidePanels } from './side';
+import { bindSlider } from './slider';
 import type { Vec } from './vec';
 import { type Box, type Size, type View, fitView, resizeView } from './view';
 
@@ -15,11 +18,13 @@ const button = (q: string) => $<HTMLButtonElement>(q);
 const svg = $<SVGSVGElement>('#canvas');
 const stage = $('#stage');
 const slider = $<HTMLInputElement>('#detail');
-const track = $('#track');
 const hint = $('#hint');
 const menu = $('#node-menu');
 const colours = $('#colours');
+const mirrorMenu = $('#mirror-menu');
+const popups = [menu, colours, mirrorMenu];
 const tools = [...document.querySelectorAll<HTMLButtonElement>('#tools button')];
+const sides = [...document.querySelectorAll<HTMLElement>('.side')];
 const bars = [...document.querySelectorAll<HTMLElement>('.bar')];
 
 let view: View = { x: 0, y: 0, scale: 1 };
@@ -42,8 +47,9 @@ function redraw(): void {
   queued = true;
   requestAnimationFrame(() => {
     queued = false;
-    renderer.render(view);
+    renderer.render(view, size);
     showControls();
+    refreshSides();
   });
 }
 
@@ -70,6 +76,13 @@ function showControls(): void {
     b.setAttribute('aria-checked', String(bendable && b.dataset.type === node!.type));
   }
 
+  const lines = app.pickedCurves.length;
+  button('#pick-all').textContent = app.allPicked ? 'Pick none' : 'Pick all';
+  button('#pick-all').disabled = !state.drawing.curves.length;
+  button('#duplicate').disabled = button('#mirror').disabled = !lines;
+  button('#join').disabled = !app.canJoin;
+  button('#delete-picked').disabled = !state.picked.length;
+
   $('#swatch').style.background = shownStyle.stroke;
   $('#width-value').textContent = String(shownStyle.strokeWidth);
   button('#thinner').disabled = shownStyle.strokeWidth <= WIDTHS[0];
@@ -78,13 +91,18 @@ function showControls(): void {
 }
 
 function hintText(): string {
-  const { drawing, curveId, node, fresh } = app.state;
-  const { tool, curve } = app;
+  const { drawing, picked, node, fresh } = app.state;
+  const { tool, curve, curveId } = app;
   if (tool === 'draw') {
     if (!drawing.curves.length) return 'Draw a line with the pen. Fingers move and zoom.';
     return fresh?.points ? 'Slide Detail to refit this line, or tap Adjust to move its nodes.' : '';
   }
   if (tool === 'line') return fresh ? 'Tap Adjust to add nodes and pull it into shape.' : 'Drag out a straight line with the pen.';
+  if (tool === 'move') {
+    if (app.referencePicked) return 'Drag the picture into place. When it is right, lock it under Page.';
+    if (!picked.length) return drawing.curves.length ? 'Tap lines to pick them, or drag a box round them.' : 'Nothing to move yet. Tap Draw first.';
+    return app.canJoin ? 'Drag to move, or tap Join to make these one line.' : 'Drag to move. Corners resize, and the round handle turns.';
+  }
   if (!curveId) return drawing.curves.length ? 'Tap a line to show its nodes.' : 'Nothing to adjust yet. Tap Draw first.';
   if (node === null) return 'Drag a node to move it, or tap the line to add one.';
   if (curve && isOpenEnd(curve, node)) return 'This is the end of the line. Drag its handle to bend it.';
@@ -110,10 +128,10 @@ function fit(): void {
   redraw();
 }
 
-/** Put away the node menu and colours. True if either was open. */
+/** Put away the node menu, colours and mirror menu. True if either was open. */
 function dismiss(): boolean {
-  const open = !menu.hidden || !colours.hidden;
-  menu.hidden = colours.hidden = true;
+  const open = popups.some((p) => !p.hidden);
+  for (const p of popups) p.hidden = true;
   return open;
 }
 
@@ -167,7 +185,11 @@ onTap('#sharp', () => {
   if (curve && state.node !== null && !isSharp(curve.nodes[state.node].type)) app.setNodeType('vector');
 });
 onTap('#delete-node', () => app.deleteNode());
-onTap('#delete-line', () => app.deleteCurve());
+onTap('#delete-line', () => app.deletePicked());
+onTap('#pick-all', () => app.pickAll());
+onTap('#duplicate', () => app.duplicate(COPY_OFFSET_PX / view.scale));
+onTap('#join', () => app.join(CLOSE_MERGE_PX / view.scale));
+onTap('#delete-picked', () => app.deletePicked());
 onTap('#loop', () => app.toggleClosed(CLOSE_MERGE_PX / view.scale));
 
 const stepWidth = (by: 1 | -1): void => {
@@ -193,13 +215,24 @@ for (const [name, hex] of SWATCHES) {
   });
   colours.append(b);
 }
-$('#colour').addEventListener('click', () => {
-  if (!colours.hidden) {
-    dismiss();
-    return;
-  }
-  const b = $('#colour').getBoundingClientRect();
-  popUp(colours, { x: b.left + b.width / 2 - stage.getBoundingClientRect().left, y: size.h });
+/** A toolbar button that opens a small panel above itself, and closes it again. */
+const opens = (q: string, el: HTMLElement) =>
+  $(q).addEventListener('click', () => {
+    if (!el.hidden) {
+      dismiss();
+      return;
+    }
+    const b = $(q).getBoundingClientRect();
+    popUp(el, { x: b.left + b.width / 2 - stage.getBoundingClientRect().left, y: size.h });
+  });
+opens('#colour', colours);
+opens('#mirror', mirrorMenu);
+mirrorMenu.addEventListener('click', (e) => {
+  const b = (e.target as Element).closest('button');
+  if (!b) return;
+  dismiss();
+  if (b.dataset.copy) app.mirrorCopy(b.dataset.copy as Side);
+  else app.flip(b.dataset.flip as 'x' | 'y');
 });
 
 menu.addEventListener('click', (e) => {
@@ -210,37 +243,16 @@ menu.addEventListener('click', (e) => {
   else app.deleteNode();
 });
 
-// Detail slider: pen, finger or mouse alike. The built-in slider doesn't respond to every pen.
-slider.addEventListener('input', () => app.previewDetail(slider.valueAsNumber));
-slider.addEventListener('change', () => app.finish());
-let sliding: number | null = null;
-const slideTo = (e: PointerEvent): void => {
-  const r = track.getBoundingClientRect();
-  const thumb = 16;
-  const k = (e.clientX - r.left - thumb / 2) / (r.width - thumb);
-  app.previewDetail(Math.round(100 * Math.max(0, Math.min(1, k))));
-};
-track.addEventListener('pointerdown', (e) => {
-  if (sliding !== null) return;
-  dismiss();
-  sliding = e.pointerId;
-  track.setPointerCapture(e.pointerId);
-  slideTo(e);
-});
-track.addEventListener('pointermove', (e) => {
-  if (e.pointerId === sliding) slideTo(e);
-});
-track.addEventListener('pointerup', (e) => {
-  if (e.pointerId !== sliding) return;
-  sliding = null;
-  app.finish();
-});
-track.addEventListener('pointercancel', (e) => {
-  if (e.pointerId !== sliding) return;
-  sliding = null;
-  app.cancel();
+bindSlider($('#track'), {
+  slide: (v) => {
+    dismiss();
+    app.previewDetail(v);
+  },
+  done: () => app.finish(),
+  cancel: () => app.cancel(),
 });
 
+const refreshSides = sidePanels(app, dismiss);
 filePanel(app, (message) => {
   fit();
   notice = message;
@@ -268,10 +280,15 @@ changedSinceSave = await autosave(app, (text, bad = false) => {
   saved.textContent = text;
   saved.classList.toggle('bad', bad);
 });
+const picture = app.state.drawing.reference?.image ?? null;
+if (picture) await loadPicture(picture);
 if (size.w) fit();
 new Input(svg, app, renderer, {
   get view() {
     return view;
+  },
+  get size() {
+    return size;
   },
   setView(v) {
     dismiss();
@@ -280,8 +297,9 @@ new Input(svg, app, renderer, {
     redraw();
   },
   setBusy(busy) {
+    app.setBusy(busy);
     // A palm on a toolbar or the node menu must not press anything while the pen is down.
-    for (const b of [...bars, menu]) b.inert = busy;
+    for (const b of [...bars, ...popups, ...sides]) b.inert = busy;
   },
   dismiss,
   openMenu: (at) => {

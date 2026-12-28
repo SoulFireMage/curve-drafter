@@ -1,5 +1,7 @@
-import type { Cubic } from './bezier';
+import { type Matrix, apply, boxAround, corners, rotate } from './affine';
+import { type Cubic, extent } from './bezier';
 import { type Vec, add, dist, mul, sub, unit } from './vec';
+import type { Box } from './view';
 
 /** auto = Round (auto), aligned = Round (manual), vector = Sharp, straight sides, free = Sharp, curved sides. */
 export type NodeType = 'auto' | 'aligned' | 'vector' | 'free';
@@ -26,11 +28,38 @@ export interface Curve {
   readonly locked: boolean;
 }
 
+/** Stands for the reference picture among picked ids. Curves never have this id. */
+export const REFERENCE = '#reference';
+
+/** A picture to trace over. Never exported. */
+export interface Reference {
+  /** Which stored picture. The picture itself is kept apart, because it is large and never changes. */
+  readonly image: string;
+  /** Its centre. */
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly angle: number;
+  readonly opacity: number;
+  readonly visible: boolean;
+  readonly locked: boolean;
+}
+
+export interface Grid {
+  readonly size: number;
+  readonly show: boolean;
+  readonly snap: boolean;
+}
+export const NO_GRID: Grid = { size: 50, show: false, snap: false };
+
 export interface Drawing {
   readonly name: string;
   readonly width: number;
   readonly height: number;
   readonly curves: readonly Curve[];
+  readonly reference: Reference | null;
+  readonly grid: Grid;
 }
 
 export type HandleSide = 'hIn' | 'hOut';
@@ -86,3 +115,44 @@ export const replaceCurve = (d: Drawing, c: Curve): Drawing => ({
   ...d,
   curves: d.curves.map((x) => (x.id === c.id ? c : x)),
 });
+
+const boxes = new WeakMap<Curve, Box>();
+/** Exact edges of the line's middle, ignoring its thickness. */
+export function curveBox(c: Curve): Box {
+  let box = boxes.get(c);
+  if (!box) {
+    const ends = segments(c).flatMap(([p, q, r, s]) => {
+      const [x0, x1] = extent(p.x, q.x, r.x, s.x);
+      const [y0, y1] = extent(p.y, q.y, r.y, s.y);
+      return [{ x: x0, y: y0 }, { x: x1, y: y1 }];
+    });
+    box = boxAround(ends);
+    boxes.set(c, box);
+  }
+  return box;
+}
+
+export function transformCurve(c: Curve, m: Matrix): Curve {
+  return { ...c, nodes: c.nodes.map((n) => ({ ...n, p: apply(m, n.p), hIn: apply(m, n.hIn), hOut: apply(m, n.hOut) })) };
+}
+
+/** Corners of the reference picture, in order round it. */
+export function referenceCorners(r: Reference): Vec[] {
+  const flat = { x0: r.x - r.width / 2, y0: r.y - r.height / 2, x1: r.x + r.width / 2, y1: r.y + r.height / 2 };
+  return corners(flat).map((p) => apply(rotate(r.angle, r), p));
+}
+
+export function inReference(r: Reference, p: Vec): boolean {
+  const q = apply(rotate(-r.angle, r), p);
+  return Math.abs(q.x - r.x) <= r.width / 2 && Math.abs(q.y - r.y) <= r.height / 2;
+}
+
+/** Move, turn or resize the picture. It is never flipped. */
+export function transformReference(r: Reference, m: Matrix): Reference {
+  const k = Math.hypot(m.a, m.b);
+  const at = apply(m, r);
+  return { ...r, ...at, width: r.width * k, height: r.height * k, angle: (r.angle + (Math.atan2(m.b, m.a) * 180) / Math.PI) % 360 };
+}
+
+export const snapTo = (grid: Grid, p: Vec): Vec =>
+  grid.snap ? { x: Math.round(p.x / grid.size) * grid.size, y: Math.round(p.y / grid.size) * grid.size } : p;

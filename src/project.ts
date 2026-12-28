@@ -1,11 +1,19 @@
 // The project file: everything needed to reopen a drawing with every node editable.
-import type { Curve, CurveNode, Drawing } from './model';
+import { type Curve, type CurveNode, type Drawing, type Grid, NO_GRID, REFERENCE, type Reference } from './model';
 import type { Vec } from './vec';
 
 const FORMAT = 'curve-drafter';
 const VERSION = 1;
 
-export const saveProject = (drawing: Drawing): string => JSON.stringify({ format: FORMAT, version: VERSION, drawing });
+/** `picture` is the reference picture as a data URL, included when saving a file but not in the autosave. */
+export const saveProject = (drawing: Drawing, picture?: string): string =>
+  JSON.stringify({ format: FORMAT, version: VERSION, drawing, picture });
+
+/** The reference picture inside a project file, if there is a usable one. */
+export function pictureIn(text: string): string | null {
+  const { picture } = JSON.parse(text) as { picture?: unknown };
+  return typeof picture === 'string' && /^data:image\/(png|jpeg|webp);base64,/.test(picture) ? picture : null;
+}
 
 /** Read a project file, or throw an Error whose message can be shown to the user. */
 export function openProject(text: string): Drawing {
@@ -52,7 +60,7 @@ function readCurve(v: unknown): Curve {
   const nodes = list(c.nodes).map(readNode);
   must(nodes.length >= 2, nodes);
   return {
-    id: text(c.id),
+    id: must<string>(text(c.id) !== REFERENCE, c.id),
     name: text(c.name),
     curveType: oneOf(c.curveType, 'bezier'),
     nodes,
@@ -64,9 +72,37 @@ function readCurve(v: unknown): Curve {
   };
 }
 
+function readReference(v: unknown): Reference {
+  const r = object(v);
+  return {
+    image: text(r.image),
+    x: number(r.x),
+    y: number(r.y),
+    width: positive(r.width),
+    height: positive(r.height),
+    angle: number(r.angle),
+    opacity: must<number>(number(r.opacity) >= 0 && number(r.opacity) <= 1, r.opacity),
+    visible: flag(r.visible),
+    locked: flag(r.locked),
+  };
+}
+
+function readGrid(v: unknown): Grid {
+  const g = object(v);
+  return { size: positive(g.size), show: flag(g.show), snap: flag(g.snap) };
+}
+
 function readDrawing(v: unknown): Drawing {
   const d = object(v);
   const curves = list(d.curves).map(readCurve);
   must(new Set(curves.map((c) => c.id)).size === curves.length, curves);
-  return { name: text(d.name), width: positive(d.width), height: positive(d.height), curves };
+  return {
+    name: text(d.name),
+    width: positive(d.width),
+    height: positive(d.height),
+    curves,
+    // Files from before stage 3 have neither of these.
+    reference: d.reference == null ? null : readReference(d.reference),
+    grid: d.grid == null ? NO_GRID : readGrid(d.grid),
+  };
 }

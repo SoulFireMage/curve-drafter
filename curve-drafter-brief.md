@@ -165,3 +165,10 @@ Brushes, pressure effects, text, gradients, fills, boolean operations, animation
 - **Export:** the receiving session usually looks at a PNG or JPEG, as large as stays fast, with a size that suits the drawing so thin lines aren't lost. SVG as well, if it comes easily.
 - **Vector Ink:** the user couldn't work out how it worked. Acceptance check: what to do next must be clear at a glance.
 - **Closing a loop** was moved forward from stage 3 to stage 2.
+
+## Stage 4 ideas from the user (28 December 2026, after stage 2)
+
+Stage 2 was approved on the tablet. These wait until stage 3 is done:
+
+- **Auto-thin pen.** An optional mode where new lines get thinner in proportion to the zoom, for adding ever finer repeated curves. The line keeps the same thickness on screen, stepping through the existing widths: from width 6 at 100%, that is 4 at 150%, 3 at 200%, 2 at 300%, 1.5 at 400%, 1 at 600% and 0.5 at 1200%. It never goes below 0.5, and existing lines never change.
+- **Drawing with symmetry.** Both sides of a ship appear as one side is drawn, about a centre line. (Stage 3's Mirror works after drawing.)

@@ -21,6 +21,7 @@ html, body, body * {
   -webkit-tap-highlight-color: transparent;
 }
 body { font: 500 16px/1.2 system-ui, sans-serif; color: var(--ink); }
+#top button { padding: 0 11px; }
 #app {
   position: fixed;
   inset: 0 0 auto;
@@ -39,6 +40,7 @@ body { font: 500 16px/1.2 system-ui, sans-serif; color: var(--ink); }
 
 button {
   font: inherit;
+  white-space: nowrap;
   color: inherit;
   display: inline-flex;
   align-items: center;
@@ -55,17 +57,17 @@ button:active { background: #e3e8f3; }
 button:disabled { opacity: 0.4; }
 button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
 button svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-#saved { margin-left: auto; text-align: right; font-size: 14px; color: #5a6274; }
-#saved.bad { color: #b3261e; }
+#saved { position: absolute; left: 10px; top: 8px; font-size: 13px; color: #5a6274; pointer-events: none; }
+#saved.bad { color: #b3261e; font-weight: 700; }
 #bottom { flex-wrap: wrap; }
 #tools, #options, .group { display: flex; align-items: center; gap: 8px; }
 #options { flex: 1 1 100%; min-width: 0; min-height: 52px; justify-content: space-between; }
 #options button { padding: 0 11px; }
 #options button svg { width: 18px; height: 18px; }
-#app:not([data-tool='adjust']) .for-adjust, #app:not([data-tool='draw']) .for-draw { display: none; }
+#app:not([data-tool='adjust']) .for-adjust, #app:not([data-tool='move']) .for-move, #app:not([data-tool='draw']) .for-draw { display: none; }
 #app[data-tool='line'] #options { justify-content: flex-end; }
 /* On a wide screen everything fits on one row, leaving more height for the drawing. */
-@media (min-width: 1100px) {
+@media (min-width: 1240px) {
   #bottom { flex-wrap: nowrap; }
   #options { flex: 1 1 0; justify-content: flex-end; }
 }
@@ -77,10 +79,11 @@ button svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentC
 #width { min-width: 44px; text-align: center; font-size: 13px; color: #5a6274; }
 #width b { display: block; font-size: 17px; color: var(--ink); }
 #thinner, #thicker { font-size: 24px; }
-#detail-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0 8px; }
-#track { flex: 1; min-width: 60px; max-width: 420px; }
-/* main.ts moves the slider, because the built-in one ignores some pens. */
-#detail { display: block; width: 100%; height: 52px; margin: 0; accent-color: var(--accent); pointer-events: none; }
+#detail-row { flex: 1; min-width: 0; padding: 0 8px; }
+.slider-row { display: flex; align-items: center; gap: 12px; }
+.track { flex: 1; min-width: 60px; max-width: 420px; }
+/* slider.ts moves the slider, because the built-in one ignores some pens. */
+.track input { display: block; width: 100%; height: 52px; margin: 0; accent-color: var(--accent); pointer-events: none; }
 #hint {
   position: absolute;
   left: 50%;
@@ -101,9 +104,9 @@ button svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentC
 
 [hidden] { display: none !important; }
 
-.popup { position: absolute; padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 28px rgb(20 28 48 / 0.28); }
-#node-menu button { display: flex; width: 100%; min-height: 48px; justify-content: flex-start; border: 0; background: none; }
-#node-menu button[aria-checked='true'] { background: #e4edff; color: #143f94; }
+.popup { position: absolute; z-index: 2; padding: 6px; background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 28px rgb(20 28 48 / 0.28); }
+.menu button { display: flex; width: 100%; min-height: 48px; justify-content: flex-start; border: 0; background: none; }
+.menu button[aria-checked='true'] { background: #e4edff; color: #143f94; }
 #node-menu button[data-delete] { color: #b3261e; border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; }
 #colours:not([hidden]) { display: grid; grid-template-columns: repeat(4, 52px); gap: 6px; }
 #colours button { padding: 0; }
@@ -121,15 +124,15 @@ dialog {
   outline: none;
 }
 /* Panels may scroll if they must, but never zoom. */
-dialog, body dialog * { touch-action: pan-y; }
+dialog, body dialog *, .side, body .side *:not(.track) { touch-action: pan-y; }
 dialog::backdrop { background: rgb(20 28 48 / 0.45); }
-dialog header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-dialog h2 { margin: 0; font-size: 22px; }
-dialog p { margin: 10px 0; font-weight: 400; line-height: 1.4; }
+dialog header, .side header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+dialog h2, .side h2 { margin: 0; font-size: 22px; }
+dialog p, .side p { margin: 10px 0; font-weight: 400; line-height: 1.4; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .field { display: block; margin: 0 0 12px; }
 .field > div, .field > input { margin-top: 6px; }
-dialog input[type='text'], dialog input[type='number'] {
+input[type='text'], input[type='number'] {
   font: inherit;
   height: 52px;
   padding: 0 14px;
@@ -140,6 +143,34 @@ dialog input[type='text'], dialog input[type='number'] {
 }
 dialog input[type='text'] { display: block; width: 100%; }
 dialog input[type='number'] { width: 120px; }
+.side {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(340px, 100%);
+  padding: 10px 12px 16px;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  background: #fff;
+  border-left: 1px solid var(--line);
+  box-shadow: -6px 0 20px rgb(20 28 48 / 0.12);
+}
+.side h3 { margin: 18px 0 8px; font-size: 15px; }
+.side button { min-height: 48px; padding: 0 12px; }
+.side label input[type='number'] { display: block; width: 130px; margin-top: 4px; }
+.stepper { margin-top: 8px; }
+#picture-settings { margin-top: 8px; }
+#line-list { list-style: none; margin: 0; padding: 0; }
+#line-list li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+#line-list li > div { display: flex; gap: 6px; }
+#line-list li > div + div { padding: 6px 0 4px; }
+#line-list .name { flex: 1; min-width: 0; justify-content: flex-start; border: 0; background: none; overflow: hidden; white-space: nowrap; }
+#line-list .name i { flex: none; width: 14px; height: 14px; border-radius: 50%; }
+#line-list .picked { background: #e4edff; }
+#line-list .hidden-line .name { opacity: 0.5; }
+button[aria-expanded='true'] { background: #e4edff; border-color: var(--accent); }
 button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
 .warning { padding: 10px 14px; border-radius: 10px; background: #fff3d6; color: #6b4600; }
 #use-bigger { margin-bottom: 12px; }
@@ -160,3 +191,9 @@ button.main { background: var(--accent); border-color: var(--accent); color: #ff
 .node.chosen { fill: var(--accent); }
 .handle { fill: #ffb066; stroke: #a94f0c; stroke-width: 2; }
 .faint { opacity: 0.45; }
+#frame { fill: rgb(31 95 214 / 0.05); stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.corner { fill: #fff; stroke: var(--accent); stroke-width: 2.5; }
+.turner { fill: #ffb066; stroke: #a94f0c; stroke-width: 2; }
+#band { fill: rgb(31 95 214 / 0.1); stroke: var(--accent); stroke-width: 1.5; }
+#canvas pattern path { stroke: #b9c3d6; }
+#picture { pointer-events: none; }
