@@ -67,14 +67,26 @@ test('Clone from Adjust, place it, and Clone again repeats the step', async ({},
   await page.screenshot({ path: info.outputPath('clone.png') });
 });
 
-test('every tool fits a slightly narrower screen', async () => {
-  await penDrag([[mid[0] - 100, mid[1]], [mid[0], mid[1] - 60], [mid[0] + 100, mid[1]]]);
-  await page.setViewportSize({ width: 768, height: 1000 });
-  for (const name of ['Draw', 'Line', 'Adjust', 'Move']) {
-    await tool(name);
-    await everyToolReachable();
-  }
-});
+// Verdana, or DejaVu Sans on Linux, is much wider than most fonts, so whatever font a tablet uses should fit too.
+for (const font of ['', 'Verdana, "DejaVu Sans"']) {
+  test(`every tool fits a narrower screen${font && ' and a wide font'}`, async () => {
+    await penDrag([[mid[0] - 100, mid[1]], [mid[0], mid[1] - 60], [mid[0] + 100, mid[1]]]);
+    if (font) await page.addStyleTag({ content: `* { font-family: ${font} !important; }` });
+    const { width, height } = page.viewportSize()!;
+    const barHeight = async () => (await page.locator('#bottom').boundingBox())!.height;
+    for (const w of [width, width - 32]) {
+      await page.setViewportSize({ width: w, height });
+      await settle();
+      const steady = await barHeight();
+      for (const name of ['Draw', 'Line', 'Adjust', 'Move']) {
+        await tool(name);
+        await everyToolReachable();
+        // Changing tool must not change the bar's height, or the drawing would jump.
+        if (w === width) expect(await barHeight()).toBe(steady);
+      }
+    }
+  });
+}
 
 test('half a hull is mirrored and joined into one closed outline', async () => {
   await penDrag(arch());
