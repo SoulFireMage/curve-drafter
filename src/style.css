@@ -1,0 +1,95 @@
+:root {
+  color-scheme: light;
+  --ink: #1b1f2a;
+  --bar: #ffffff;
+  --line: #d3d7e0;
+  --accent: #1f5fd6;
+  --desk: #e6e9ef;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+html, body, body * {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+body { font: 500 16px/1.2 system-ui, sans-serif; color: var(--ink); }
+#app {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 100dvh;
+  display: grid;
+  /* The middle row may shrink to nothing, so the drawing can never push a toolbar off screen. */
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  background: var(--bar);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.bar { display: flex; align-items: center; gap: 8px; padding: 8px; background: var(--bar); position: relative; z-index: 1; }
+#top { border-bottom: 1px solid var(--line); }
+#bottom { border-top: 1px solid var(--line); }
+#stage { position: relative; overflow: hidden; contain: strict; background: var(--desk); }
+#canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: crosshair; }
+
+button {
+  font: inherit;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  min-width: 52px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #f6f7fa;
+}
+button:active { background: #e3e8f3; }
+button:disabled { opacity: 0.4; }
+button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+button svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#input { margin-left: auto; text-align: right; font-size: 13px; color: #5a6274; }
+#seen { display: block; font-size: 15px; color: var(--ink); }
+#detail-row { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0 8px; }
+#track { flex: 1; min-width: 60px; max-width: 420px; }
+/* main.ts moves the slider, because the built-in one ignores some pens. */
+#detail { display: block; width: 100%; height: 52px; margin: 0; accent-color: var(--accent); pointer-events: none; }
+#hint {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 24px);
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: rgb(27 31 42 / 0.82);
+  color: #fff;
+  font-size: 14px;
+  text-align: center;
+  pointer-events: none;
+}
+#hint:empty { display: none; }
+
+@media (max-width: 480px) {
+  button { padding: 0 10px; gap: 6px; font-size: 14px; }
+  #input > span:first-child { display: none; }
+  #detail-row { font-size: 14px; gap: 6px; padding: 0 4px; }
+}
+
+#page { fill: #fff; }
+#canvas path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#halo { stroke: #a9c6ff; }
+#overlay line { stroke: #d2691e; stroke-width: 1.5; }
+.node { fill: #fff; stroke: var(--accent); stroke-width: 2.5; }
+.node.chosen { fill: var(--accent); }
+.handle { fill: #ffb066; stroke: #a94f0c; stroke-width: 2; }
+.faint { opacity: 0.45; }
