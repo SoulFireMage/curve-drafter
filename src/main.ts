@@ -11,7 +11,7 @@ import { Renderer } from './render';
 import { sidePanels } from './side';
 import { bindSlider } from './slider';
 import type { Vec } from './vec';
-import { type Box, type Size, type View, fitView, resizeView } from './view';
+import { type Box, type Size, type View, fitView, resizeView, zoomView } from './view';
 
 const $ = <T extends Element = HTMLElement>(q: string): T => document.querySelector<T>(q)!;
 const button = (q: string) => $<HTMLButtonElement>(q);
@@ -38,7 +38,7 @@ let changedSinceSave = (): void => {};
 /** Nothing works until the last drawing is back, so nothing done early can be overwritten by it. */
 function setInert(inert: boolean): void {
   for (const b of [...bars, ...popups, ...sides]) b.inert = inert;
-  $('#update').inert = $('#strip').inert = inert;
+  $('#update').inert = $('#strip').inert = $('#straighten').inert = inert;
 }
 setInert(true);
 
@@ -55,10 +55,22 @@ function redraw(): void {
   queued = true;
   requestAnimationFrame(() => {
     queued = false;
+    showControls(); // first, because the Move tool's handles keep clear of the buttons on show
+    size = { ...size, covered: coveredBy() };
     renderer.render(view, size);
-    showControls();
     refreshSides();
   });
+}
+
+/** Where buttons lie over the drawing. Only the Move tool needs to know. */
+function coveredBy(): Box[] {
+  if (app.tool !== 'move') return [];
+  const area = stage.getBoundingClientRect();
+  const over = [$('#straighten'), $('#strip'), ...sides, ...($('#app').dataset.full === 'tools' ? bars : [])];
+  return over
+    .map((e) => e.getBoundingClientRect())
+    .filter((b) => b.width)
+    .map((b) => ({ x0: b.left - area.left, y0: b.top - area.top, x1: b.right - area.left, y1: b.bottom - area.top }));
 }
 
 const isSharp = (t: NodeType): boolean => t === 'vector' || t === 'free';
@@ -117,6 +129,9 @@ function showControls(): void {
   $('#width-value').textContent = String(shownStyle.strokeWidth);
   button('#thinner').disabled = shownStyle.strokeWidth <= WIDTHS[0];
   button('#thicker').disabled = shownStyle.strokeWidth >= WIDTHS[WIDTHS.length - 1];
+  const angle = Math.round(view.angle ?? 0);
+  button('#straighten').hidden = !view.angle;
+  button('#straighten').textContent = `Straighten ${angle}°`;
   hint.textContent = notice || hintText();
   hint.classList.toggle('notice', !!notice);
 }
@@ -126,7 +141,7 @@ function hintText(): string {
   const { tool, curve, curveId } = app;
   if (tool === 'draw') {
     if (drawing.symmetry.on && !fresh) return 'Symmetry is on. Draw one side and the other appears.';
-    if (!drawing.curves.length) return 'Draw a line with the pen. Fingers move and zoom.';
+    if (!drawing.curves.length) return 'Draw a line with the pen. Fingers move, zoom and turn the page.';
     return fresh?.points ? 'Slide Detail to refit this line, or tap Adjust to move its nodes.' : '';
   }
   if (tool === 'line') return fresh ? 'Tap Adjust to add nodes and pull it into shape.' : 'Drag out a straight line with the pen.';
@@ -218,6 +233,11 @@ const onTap = (q: string, act: () => void) =>
 onTap('#undo', () => app.undo());
 onTap('#redo', () => app.redo());
 onTap('#fit', fit);
+onTap('#straighten', () => {
+  const middle = { x: size.w / 2, y: size.h / 2 };
+  view = zoomView(view, middle, middle, 1, 0);
+  redraw();
+});
 
 /** Off, or full screen with the toolbars away ('clear') or lying over the drawing ('tools'). */
 function setFull(full: 'clear' | 'tools' | null): void {
@@ -226,6 +246,7 @@ function setFull(full: 'clear' | 'tools' | null): void {
   else delete $('#app').dataset.full;
   button('#full').setAttribute('aria-pressed', String(!!full));
   stripTools.setAttribute('aria-expanded', String(full === 'tools'));
+  redraw();
   // Whatever was just put away can't keep the keyboard's place.
   const at = document.activeElement;
   if (full === 'clear' && at?.closest('.bar, .side')) stripTools.focus({ preventScroll: true });
@@ -345,6 +366,9 @@ bindSlider($('#track'), {
 });
 
 const refreshSides = sidePanels(app, dismiss);
+// Opening or closing one changes where the Move tool's handles can go.
+const sideShown = new ResizeObserver(redraw);
+for (const s of sides) sideShown.observe(s);
 filePanel(app, (message) => {
   fit();
   notice = message;

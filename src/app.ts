@@ -342,10 +342,10 @@ export class App {
   pickAll(): void {
     this.pick(this.allPicked ? [] : this.state.drawing.curves.filter(editable).map((c) => c.id));
   }
-  /** Add every line that lies wholly inside the box. */
-  pickInside(box: Box): void {
+  /** Add every line that lies wholly inside the box, once `seen` has mapped it to where the box was drawn. */
+  pickInside(box: Box, seen: Matrix = move({ x: 0, y: 0 })): void {
     const within = (c: Curve | null) => {
-      const b = c && curveBox(c);
+      const b = c && curveBox(transformCurve(c, seen));
       return !!b && b.x0 >= box.x0 && b.y0 >= box.y0 && b.x1 <= box.x1 && b.y1 <= box.y1;
     };
     const halves = { ...this.state.halves };
