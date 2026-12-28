@@ -192,10 +192,10 @@ button.main { background: var(--accent); border-color: var(--accent); color: #ff
 #full { margin-left: auto; }
 #strip { display: none; }
 #app[data-full] { grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
-#app[data-full] .bar { position: absolute; left: 0; right: 0; z-index: 3; }
-#app[data-full] #top { top: 0; }
-#app[data-full] #bottom { bottom: 0; }
-#app[data-full='clear'] .bar, #app[data-full='clear'] #saved:not(.bad), #app[data-full='clear'] #hint:not(.notice) { display: none; }
+#app[data-full] .bar { position: absolute; left: env(safe-area-inset-left); right: env(safe-area-inset-right); z-index: 3; }
+#app[data-full] #top { top: env(safe-area-inset-top); }
+#app[data-full] #bottom { bottom: env(safe-area-inset-bottom); }
+#app[data-full='clear'] .bar, #app[data-full='clear'] .side, #app[data-full='clear'] #saved:not(.bad), #app[data-full='clear'] #hint:not(.notice) { display: none; }
 #app[data-full] #strip { position: absolute; left: 8px; top: 50%; transform: translateY(-50%); display: grid; gap: 8px; }
 #strip button { flex-direction: column; gap: 2px; width: 60px; min-height: 56px; padding: 4px; font-size: 13px; background: rgb(255 255 255 / 0.8); }
 #strip button:disabled { opacity: 0.35; }

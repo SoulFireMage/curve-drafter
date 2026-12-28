@@ -92,7 +92,8 @@ test('Fit shows the whole page, with nothing over its edges', async () => {
   await tool('Fit');
   await expect(app()).toHaveAttribute('data-full', 'clear');
   const [sheet, [w, h]] = [(await page.locator('#page').boundingBox())!, await screen()];
-  expect(sheet.x).toBeGreaterThan(0);
+  const buttons = (await page.locator('#strip').boundingBox())!;
+  expect(sheet.x).toBeGreaterThan(buttons.x + buttons.width);
   expect(sheet.y).toBeGreaterThan(0);
   expect(sheet.x + sheet.width).toBeLessThan(w);
   expect(sheet.y + sheet.height).toBeLessThan(h);
@@ -110,6 +111,54 @@ test('hints, saving and updates each have their own place', async () => {
   expect(hint.y).toBeGreaterThan(Math.max(saved.y + saved.height, update.y + update.height));
   expect(hint.y + hint.height).toBeLessThan(bottom.y);
   expect(saved.x + saved.width).toBeLessThan(update.x);
+});
+
+test('tapping a line to select it leaves the toolbars alone, and side panels fold away with them', async () => {
+  await penDrag(wave());
+  await tool('Full screen');
+  await expect.poll(isFull).toBe(true);
+  await strip().click();
+  const on = await curves().first().evaluate((path: SVGPathElement) => {
+    const p = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM()!);
+    return [p.x, p.y] as [number, number];
+  });
+  await penDrag([on, on]);
+  await expect(app()).toHaveAttribute('data-full', 'tools');
+  await tool('Page');
+  await expect(page.locator('#page-panel')).toBeVisible();
+  await strip().click();
+  await expect(page.locator('#page-panel')).toBeHidden();
+  await strip().click();
+  await expect(page.locator('#page-panel')).toBeVisible();
+});
+
+test('the keyboard keeps its place', async () => {
+  const focused = () => page.evaluate(() => document.activeElement?.id);
+  await page.locator('#full').focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(isFull).toBe(true);
+  expect(await focused()).toBe('strip-tools');
+  await page.evaluate(() => document.exitFullscreen());
+  await expect(page.locator('#top')).toBeVisible();
+  expect(await focused()).toBe('full');
+});
+
+test('turned off before the browser grants it, full screen stays off', async () => {
+  await page.evaluate(() => {
+    const real = Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = async function (o) {
+      await new Promise((done) => setTimeout(done, 700));
+      (window as any).granted = true;
+      return real.call(this, o);
+    };
+  });
+  await tool('Full screen');
+  await strip().click();
+  await tool('Full screen');
+  await page.waitForFunction(() => (window as any).granted);
+  await page.waitForTimeout(400);
+  expect(await isFull()).toBe(false);
+  await expect(page.locator('#top')).toBeVisible();
 });
 
 test('leaving full screen another way brings the toolbars back', async () => {

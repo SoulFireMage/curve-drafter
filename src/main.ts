@@ -160,12 +160,17 @@ function contentBox(): Box {
   }
   return { x0, y0, x1, y1 };
 }
+function plainFit({ w, h }: Size): View {
+  const strip = $('#app').dataset.full ? $('#strip').offsetLeft + $('#strip').offsetWidth : 0;
+  const v = fitView(contentBox(), { w: w - strip, h });
+  return { ...v, x: v.x + strip };
+}
 function fit(): void {
   dismiss();
   // Toolbars lying over the drawing would hide its edges.
   if ($('#app').dataset.full) setFull('clear');
   fitted = true;
-  view = fitView(contentBox(), size);
+  view = plainFit(size);
   redraw();
 }
 
@@ -195,7 +200,7 @@ new ResizeObserver(() => {
   const r = svg.getBoundingClientRect();
   const next = { w: r.width, h: r.height };
   if (!next.w || !next.h) return;
-  if (fitted) view = fitView(contentBox(), next);
+  if (fitted) view = plainFit(next);
   else view = resizeView(view, size, next);
   size = next;
   dismiss();
@@ -221,6 +226,10 @@ function setFull(full: 'clear' | 'tools' | null): void {
   else delete $('#app').dataset.full;
   button('#full').setAttribute('aria-pressed', String(!!full));
   stripTools.setAttribute('aria-expanded', String(full === 'tools'));
+  // Whatever was just put away can't keep the keyboard's place.
+  const at = document.activeElement;
+  if (full === 'clear' && at?.closest('.bar, .side')) stripTools.focus({ preventScroll: true });
+  if (!full && at?.closest('#strip')) button('#full').focus({ preventScroll: true });
 }
 onTap('#full', () => {
   if ($('#app').dataset.full) {
@@ -229,7 +238,12 @@ onTap('#full', () => {
   } else {
     setFull('clear');
     // Where the browser won't give up its own bars, putting ours away still helps.
-    void document.documentElement.requestFullscreen?.({ navigationUI: 'hide' }).catch(() => {});
+    void document.documentElement
+      .requestFullscreen?.({ navigationUI: 'hide' })
+      .then(() => {
+        if (!$('#app').dataset.full) return document.exitFullscreen(); // turned off again before it was granted
+      })
+      .catch(() => {});
   }
 });
 // The Back gesture leaves full screen too, and so can Android when it opens a file list.
@@ -379,12 +393,12 @@ new Input(svg, app, renderer, {
   },
   setBusy(busy) {
     app.setBusy(busy);
-    // Starting a line puts the toolbars away again. Adjust and Move keep needing theirs.
-    if (busy && $('#app').dataset.full === 'tools' && (app.tool === 'draw' || app.tool === 'line')) setFull('clear');
     // A palm on a toolbar or the node menu must not press anything while the pen is down.
     setInert(busy);
   },
   dismiss,
+  // Adjust and Move keep needing their toolbars, so only a new line puts them away.
+  lineStarted: () => $('#app').dataset.full === 'tools' && setFull('clear'),
   openMenu: (at) => {
     showControls();
     popUp(menu, at);
