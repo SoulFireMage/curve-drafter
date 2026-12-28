@@ -65,6 +65,15 @@ describe('view', () => {
     expect(toScreen(w, toDoc(v, a0)).x).toBeCloseTo(a1.x);
     expect(toScreen(w, toDoc(v, b0)).x).toBeCloseTo(b1.x);
   });
+  it('fits even a huge page, and zooms on from there without a jump', () => {
+    const f = fitView({ x0: 0, y0: 0, x1: 20000, y1: 20000 }, { w: 800, h: 900 });
+    expect(20000 * f.scale).toBeLessThan(800);
+    const [a, b] = [{ x: 100, y: 100 }, { x: 200, y: 100 }];
+    expect(pinchView(f, a, b, a, { x: 202, y: 100 }).scale / f.scale).toBeCloseTo(1.02);
+    expect(pinchView(f, a, b, a, { x: 150, y: 100 }).scale).toBe(f.scale);
+    const wider = pinchView(f, a, b, a, { x: 260, y: 100 });
+    expect(pinchView(wider, a, { x: 260, y: 100 }, a, b).scale).toBeCloseTo(f.scale); // and back again
+  });
   it('fits the page and keeps the centre on rotation', () => {
     const f = fitView({ x0: 0, y0: 0, x1: 1600, y1: 1000 }, { w: 800, h: 900 });
     expect(toScreen(f, { x: 800, y: 500 })).toEqual({ x: 400, y: 450 });

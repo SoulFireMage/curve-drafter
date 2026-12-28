@@ -1,8 +1,11 @@
 import type { App } from './app';
+import { boxAround } from './affine';
 import { isOpenEnd } from './edit';
+import { frameOf } from './frame';
 import { type Curve, liveHandles, pathData } from './model';
+import { pictureUrl } from './pictures';
 import type { Vec } from './vec';
-import { type View, toScreen } from './view';
+import { type Size, type View, toScreen } from './view';
 
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -17,6 +20,10 @@ function el(name: string, attrs: Record<string, string | number>, parent?: Eleme
 export class Renderer {
   private world: SVGElement;
   private page: SVGElement;
+  private picture: SVGElement;
+  private gridLines: SVGElement;
+  private gridPage: SVGElement;
+  private band: SVGElement;
   private curves: SVGElement;
   private halo: SVGElement;
   private ink: SVGElement;
@@ -27,10 +34,15 @@ export class Renderer {
   constructor(svg: SVGSVGElement, private app: App) {
     this.world = el('g', { id: 'world' }, svg);
     this.page = el('rect', { id: 'page' }, this.world);
+    this.picture = el('image', { id: 'picture', preserveAspectRatio: 'none' }, this.world);
+    const pattern = el('pattern', { id: 'grid', patternUnits: 'userSpaceOnUse' }, el('defs', {}, svg));
+    this.gridLines = el('path', {}, pattern);
+    this.gridPage = el('rect', { id: 'grid-page', fill: 'url(#grid)' }, this.world);
     this.halo = el('path', { id: 'halo' }, this.world);
     this.curves = el('g', { id: 'curves' }, this.world);
     this.ink = el('path', { id: 'ink' }, this.world);
     this.overlay = el('g', { id: 'overlay' }, svg);
+    this.band = el('rect', { id: 'band', display: 'none' }, svg);
   }
 
   /** Live pen line. */
@@ -49,11 +61,41 @@ export class Renderer {
     this.ink.setAttribute('d', this.inkData);
   }
 
-  render(view: View): void {
+  /** The box being dragged out to pick lines. */
+  setBand(a: Vec | null, b: Vec = { x: 0, y: 0 }): void {
+    this.band.setAttribute('display', a ? 'inline' : 'none');
+    if (!a) return;
+    const { x0, y0, x1, y1 } = boxAround([a, b]);
+    for (const [k, v] of Object.entries({ x: x0, y: y0, width: x1 - x0, height: y1 - y0 })) this.band.setAttribute(k, String(v));
+  }
+
+  private renderPage(view: View): void {
+    const { width, height, reference: r, grid } = this.app.state.drawing;
+    const set = (e: SVGElement, attrs: Record<string, string | number>) => {
+      for (const k in attrs) e.setAttribute(k, String(attrs[k]));
+    };
+    set(this.page, { width, height });
+    const url = r?.visible ? pictureUrl(r.image) : null;
+    this.picture.setAttribute('display', url ? 'inline' : 'none');
+    if (r && url) {
+      if (this.picture.getAttribute('href') !== url) this.picture.setAttribute('href', url);
+      set(this.picture, { x: -r.width / 2, y: -r.height / 2, width: r.width, height: r.height, opacity: r.opacity });
+      this.picture.setAttribute('transform', `translate(${r.x} ${r.y}) rotate(${r.angle})`);
+    }
+    this.gridPage.setAttribute('display', grid.show ? 'inline' : 'none');
+    if (!grid.show) return;
+    // When zoomed far out, show only every second, fourth... line rather than a grey blur.
+    let step = grid.size;
+    while (step * view.scale < 8) step *= 2;
+    set(this.gridPage, { width, height });
+    set(this.gridLines.parentElement as unknown as SVGElement, { width: step, height: step });
+    set(this.gridLines, { d: `M0 0H${step}M0 0V${step}`, 'stroke-width': 1.5 / view.scale });
+  }
+
+  render(view: View, size: Size): void {
     this.world.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.scale})`);
     const { drawing, node } = this.app.state;
-    this.page.setAttribute('width', String(drawing.width));
-    this.page.setAttribute('height', String(drawing.height));
+    this.renderPage(view);
     const seen = new Set<string>();
     for (const c of drawing.curves) {
       seen.add(c.id);
@@ -78,10 +120,15 @@ export class Renderer {
     });
 
     this.overlay.replaceChildren();
-    const c = this.app.curve;
-    this.halo.setAttribute('d', c ? pathData(c) : '');
+    const picked = this.app.pickedCurves;
+    this.halo.setAttribute('d', picked.map(pathData).join(''));
+    if (picked.length) this.halo.setAttribute('stroke-width', String(Math.max(...picked.map((p) => p.strokeWidth)) + 8 / view.scale));
+    if (this.app.tool === 'move') {
+      this.renderFrame(view, size);
+      return;
+    }
+    const { curve: c } = this.app;
     if (!c) return;
-    this.halo.setAttribute('stroke-width', String(c.strokeWidth + 8 / view.scale));
     const adjusting = this.app.tool === 'adjust';
     this.overlay.setAttribute('class', adjusting ? '' : 'faint');
     if (adjusting && node !== null) {
@@ -102,5 +149,15 @@ export class Renderer {
         el('circle', { class: `node${chosen}`, cx: p.x, cy: p.y, r: 7 }, this.overlay);
       }
     });
+  }
+
+  private renderFrame(view: View, size: Size): void {
+    this.overlay.setAttribute('class', '');
+    const f = frameOf(this.app, view, size);
+    if (!f) return;
+    el('polygon', { id: 'frame', points: f.corners.map((p) => `${p.x},${p.y}`).join(' ') }, this.overlay);
+    el('line', { x1: f.arm.x, y1: f.arm.y, x2: f.turner.x, y2: f.turner.y }, this.overlay);
+    el('circle', { class: 'turner', cx: f.turner.x, cy: f.turner.y, r: 10 }, this.overlay);
+    for (const p of f.corners) el('rect', { class: 'corner', x: p.x - 8, y: p.y - 8, width: 16, height: 16, rx: 3 }, this.overlay);
   }
 }

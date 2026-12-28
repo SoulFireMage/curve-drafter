@@ -1,8 +1,9 @@
 import type { App } from './app';
-import { AUTOSAVE_MS, STORAGE_WAIT_MS } from './constants';
+import { AUTOSAVE_MS } from './constants';
 import type { Drawing } from './model';
 import { openProject, saveProject } from './project';
-import { read, write } from './storage';
+import { forgetOthers, keepPicture } from './pictures';
+import { inTime, read, write } from './storage';
 
 const KEY = 'current';
 /**
@@ -47,6 +48,8 @@ export async function autosave(app: App, status: (text: string, bad?: boolean) =
         status('Last drawing unreadable', true);
       }
       stored = app.committed;
+      // Nothing can be undone yet, so pictures the drawing no longer uses can go. An unreadable drawing may still need its own.
+      if (drawing || kept === undefined) void forgetOthers(stored.reference?.image ?? null);
     } catch {
       status('Not being saved', true);
     }
@@ -59,6 +62,9 @@ export async function autosave(app: App, status: (text: string, bad?: boolean) =
   let writing: { drawing: Drawing; order: number } | null = null;
   let order = 0;
   let rescueOrder = 0;
+
+  let pictureKept = true;
+  const saidSaved = (): void => (pictureKept ? status('Saved ✓') : status('Saved, but without the picture', true));
 
   const schedule = (): void => {
     status('Saving…');
@@ -80,16 +86,22 @@ export async function autosave(app: App, status: (text: string, bad?: boolean) =
     writing = mine;
     try {
       await write(KEY, text);
-      stored = drawing;
       if (mine.order >= rescueOrder) rescue(null);
+      // Another tab may have cleared the picture away while only this one's undo history still needed it.
+      const { reference } = drawing;
+      const kept = !reference || (await keepPicture(reference.image));
+      if (writing !== mine) return; // a later save has taken over, and what it says is what counts
+      pictureKept = kept;
+      stored = drawing;
+      writing = null;
     } catch {
+      if (writing !== mine) return;
       stored = null; // so the next change tries again
-      if (writing === mine) status('Not being saved', true);
+      writing = null;
+      status('Not being saved', true);
+      return;
     }
-    if (writing !== mine) return; // a later write is under way and will report
-    writing = null;
-    if (stored === null) return;
-    if (app.committed === stored) status('Saved ✓');
+    if (app.committed === stored) saidSaved();
     else schedule();
   };
   // Android may close the page without warning once it is out of sight.
@@ -100,15 +112,11 @@ export async function autosave(app: App, status: (text: string, bad?: boolean) =
   return () => {
     if (!writing && app.committed === stored) {
       // Undone back to what is already saved.
-      if (timer !== undefined) status('Saved ✓');
+      if (timer !== undefined) saidSaved();
       clearTimeout(timer);
       timer = undefined;
     } else if (app.committed !== writing?.drawing) schedule();
   };
-}
-
-function inTime<T>(work: Promise<T>): Promise<T> {
-  return Promise.race([work, new Promise<never>((_, fail) => setTimeout(() => fail(new Error('too slow')), STORAGE_WAIT_MS))]);
 }
 
 function parse(text: string): Drawing | null {

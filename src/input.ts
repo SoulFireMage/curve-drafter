@@ -1,19 +1,25 @@
 // Pen draws and edits, fingers only navigate. A mouse stands in for the pen on a desktop.
+import { boxAround, centre, move, resize, rotate } from './affine';
 import type { App } from './app';
-import { DOUBLE_TAP_MS, DRAG_START_PX, GRAB_RADIUS_PX, HANDLE_PREFERENCE_PX, LONG_PRESS_MS, PALM_UNDO_MS, PAN_START_PX } from './constants';
-import { type HandleSide, liveHandles } from './model';
+import { DOUBLE_TAP_MS, DRAG_START_PX, GRAB_RADIUS_PX, HANDLE_PREFERENCE_PX, LONG_PRESS_MS, PALM_UNDO_MS, PAN_START_PX, ROTATE_CATCH_DEG, ROTATE_STEP_DEG } from './constants';
+import { frameOf } from './frame';
+import { type HandleSide, REFERENCE, inReference, liveHandles } from './model';
 import type { Renderer } from './render';
-import { type Vec, dist, sub } from './vec';
-import { type View, pinchView, toDoc, toScreen, zoomView } from './view';
+import { type Vec, dist, dot, sub } from './vec';
+import { type Size, type View, pinchView, toDoc, toScreen, zoomView } from './view';
 
 type Grab = { node: number; side: HandleSide | null };
+type Hold = { kind: 'inside' } | { kind: 'corner'; opposite: Vec } | { kind: 'turn'; about: Vec };
 type PenAction =
   | { kind: 'draw'; points: Vec[]; travelled: boolean }
   | { kind: 'line'; to: Vec; travelled: boolean }
+  /** Move tool: hold is the part of the frame grabbed, or null when dragging out a box. */
+  | { kind: 'arrange'; hold: Hold | null; from: Vec | null; to: Vec; moved: boolean }
   | { kind: 'press'; grab: Grab | null; from: Vec | null; moved: boolean; held?: ReturnType<typeof setTimeout> };
 
 export interface Surface {
   view: View;
+  readonly size: Size;
   /** The user moved the view, so it should no longer re-fit itself on rotation. */
   setView(v: View): void;
   /** True while the pen is down, when nothing else may respond. */
@@ -79,6 +85,8 @@ export class Input {
     } else if (this.app.tool === 'line') {
       this.pen = { id: e.pointerId, start: p, action: { kind: 'line', to: p, travelled: false } };
       this.ink.startInk();
+    } else if (this.app.tool === 'move') {
+      this.pen = { id: e.pointerId, start: p, action: { kind: 'arrange', hold: this.holdAt(p), from: null, to: p, moved: false } };
     } else {
       const grab = this.grabAt(p);
       const action: PenAction = { kind: 'press', grab, from: null, moved: false };
@@ -92,7 +100,7 @@ export class Input {
     const { app, surface } = this;
     if (this.pen) this.pen.action = { kind: 'press', grab: null, from: null, moved: true };
     this.lastTap = null;
-    app.select(app.state.curveId, node);
+    app.select(app.curveId, node);
     surface.openMenu(toScreen(surface.view, app.curve!.nodes[node].p));
   }
 
@@ -133,7 +141,16 @@ export class Input {
       action.travelled ||= dist(p, start) >= DRAG_START_PX;
       action.to = p;
       const { view } = this.surface;
-      if (action.travelled) this.ink.setLine(toDoc(view, start), toDoc(view, p));
+      if (action.travelled) this.ink.setLine(this.app.snap(toDoc(view, start)), this.app.snap(toDoc(view, p)));
+      return;
+    }
+    if (action.kind === 'arrange') {
+      if (dist(p, start) >= DRAG_START_PX) action.moved = true;
+      if (!action.moved) return;
+      action.from ??= p;
+      action.to = p;
+      if (action.hold) this.arrange(action.hold, toDoc(this.surface.view, action.from), toDoc(this.surface.view, p));
+      else this.ink.setBand(start, p);
       return;
     }
     if (dist(p, start) >= DRAG_START_PX) {
@@ -159,7 +176,7 @@ export class Input {
     if (this.pen?.id !== e.pointerId) return;
     const { action, start } = this.pen;
     // The pen may have travelled since the last move. A tap on a node must stay a tap, though.
-    if (action.kind !== 'press' || action.from) this.move(e);
+    if (action.kind === 'draw' || action.kind === 'line' || action.from) this.move(e);
     this.release();
     const { view } = this.surface;
     if (action.kind === 'draw') {
@@ -170,6 +187,12 @@ export class Input {
     if (action.kind === 'line') {
       if (action.travelled) this.app.addLine(toDoc(view, start), toDoc(view, action.to), 1 / view.scale);
       else this.pick(start);
+      return;
+    }
+    if (action.kind === 'arrange') {
+      if (!action.moved) this.pickAt(start);
+      else if (action.hold) this.app.finish();
+      else this.app.pickInside(boxAround([toDoc(view, start), toDoc(view, action.to)]));
       return;
     }
     if (action.moved) {
@@ -187,7 +210,7 @@ export class Input {
       return;
     }
     this.lastTap = side ? null : { node, at: now };
-    this.app.select(this.app.state.curveId, node);
+    this.app.select(this.app.curveId, node);
   };
 
   private pick(p: Vec): void {
@@ -197,12 +220,58 @@ export class Input {
     this.lastTap = null;
     const now = performance.now();
     // Tapping the selected line adds a node, but not on the second tap of a double tap that selected it.
-    if (this.app.tool === 'adjust' && id && id === this.app.state.curveId) {
+    if (this.app.tool === 'adjust' && id && id === this.app.curveId) {
       if (now - this.pickedAt >= DOUBLE_TAP_MS) this.app.addNodeAt(at);
       return;
     }
     this.pickedAt = now;
     this.app.select(id);
+  }
+
+  /** Move tool tap: add or remove a line, or pick the picture behind them. */
+  private pickAt(p: Vec): void {
+    const { app } = this;
+    const { view } = this.surface;
+    const at = toDoc(view, p);
+    const id = app.curveNear(at, GRAB_RADIUS_PX / view.scale);
+    const picture = app.state.drawing.reference;
+    if (id) app.togglePick(id);
+    else if (picture?.visible && !picture.locked && inReference(picture, at)) app.pick([REFERENCE]);
+    else app.pick([]);
+  }
+
+  /** Which part of the frame is under the pen. */
+  private holdAt(p: Vec): Hold | null {
+    const frame = frameOf(this.app, this.surface.view, this.surface.size);
+    const box = this.app.pickedBox;
+    if (!frame || !box) return null;
+    const c = frame.corners;
+    const targets: [Vec, Hold][] = [
+      [frame.turner, { kind: 'turn', about: centre(box) }],
+      [c[0], { kind: 'corner', opposite: { x: box.x1, y: box.y1 } }],
+      [c[1], { kind: 'corner', opposite: { x: box.x0, y: box.y1 } }],
+      [c[2], { kind: 'corner', opposite: { x: box.x0, y: box.y0 } }],
+      [c[3], { kind: 'corner', opposite: { x: box.x1, y: box.y0 } }],
+    ];
+    const [at, hold] = targets.reduce((best, t) => (dist(p, t[0]) < dist(p, best[0]) ? t : best));
+    if (dist(p, at) <= GRAB_RADIUS_PX) return hold;
+    return p.x >= c[0].x && p.x <= c[2].x && p.y >= c[0].y && p.y <= c[2].y ? { kind: 'inside' } : null;
+  }
+
+  private arrange(hold: Hold, from: Vec, to: Vec): void {
+    const { app } = this;
+    if (hold.kind === 'inside') {
+      app.previewTransform(move(app.snapMove(sub(to, from))));
+    } else if (hold.kind === 'corner') {
+      const reach = sub(from, hold.opposite);
+      const k = dot(sub(to, hold.opposite), reach) / Math.max(1e-9, dot(reach, reach));
+      app.previewTransform(resize(Math.max(0.02, k), hold.opposite));
+    } else {
+      const angle = (v: Vec) => (Math.atan2(v.y - hold.about.y, v.x - hold.about.x) * 180) / Math.PI;
+      const turned = angle(to) - angle(from);
+      const step = Math.round(turned / ROTATE_STEP_DEG) * ROTATE_STEP_DEG;
+      app.previewTransform(rotate(Math.abs(turned - step) <= ROTATE_CATCH_DEG ? step : turned, hold.about));
+    }
   }
 
   private cancel = (e: PointerEvent): void => {
@@ -222,6 +291,7 @@ export class Input {
     if (this.pen?.action.kind === 'press') clearTimeout(this.pen.action.held);
     this.pen = null;
     this.ink.startInk();
+    this.ink.setBand(null);
     this.surface.setBusy(false);
   }
 

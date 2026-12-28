@@ -131,22 +131,54 @@ export function closeCurve(c: Curve, reach: number): Curve {
   const first = c.nodes[0];
   const last = c.nodes[c.nodes.length - 1];
   if (c.nodes.length > 2 && dist(first.p, last.p) <= reach) {
-    const p = lerp(first.p, last.p, 0.5);
-    const hIn = add(last.hIn, sub(p, last.p));
-    const hOut = add(first.hOut, sub(p, first.p));
-    const a = unit(sub(p, hIn));
-    const b = unit(sub(hOut, p));
-    // Within about 35 degrees of straight on: make it flow. Otherwise it was meant as a corner.
-    const smooth = a.x * b.x + a.y * b.y > 0.82;
-    const nodes = [{ p, hIn, hOut, type: 'free' as NodeType }, ...c.nodes.slice(1, -1)];
-    const merged = settle({ ...c, closed: true, nodes }, 0);
-    return smooth ? setNodeType(merged, 0, 'aligned') : merged;
+    const merged = { ...c, closed: true, nodes: [meet(last, first), ...c.nodes.slice(1, -1)] };
+    return smoothIfNearly(settle(merged, 0), 0);
   }
-  const side = (n: CurveNode): NodeType => (n.type === 'vector' ? 'vector' : 'free');
   const nodes = [...c.nodes];
-  nodes[0] = { ...first, hIn: lerp(first.p, last.p, THIRD), type: side(first) };
-  nodes[nodes.length - 1] = { ...last, hOut: lerp(last.p, first.p, THIRD), type: side(last) };
+  [nodes[nodes.length - 1], nodes[0]] = bridge(last, first);
   return { ...c, closed: true, nodes };
+}
+
+/** One node in place of two ends that nearly touch. */
+function meet(last: CurveNode, first: CurveNode): CurveNode {
+  const p = lerp(first.p, last.p, 0.5);
+  return { p, hIn: add(last.hIn, sub(p, last.p)), hOut: add(first.hOut, sub(p, first.p)), type: 'free' };
+}
+
+/** Within about 35 degrees of straight on, make the line flow through. Otherwise it was meant as a corner. */
+function smoothIfNearly(c: Curve, i: number): Curve {
+  const n = c.nodes[i];
+  const a = unit(sub(n.p, n.hIn));
+  const b = unit(sub(n.hOut, n.p));
+  return a.x * b.x + a.y * b.y > 0.82 ? setNodeType(c, i, 'aligned') : c;
+}
+
+/** Two ends joined by a straight side. */
+function bridge(last: CurveNode, first: CurveNode): [CurveNode, CurveNode] {
+  const side = (n: CurveNode): NodeType => (n.type === 'vector' ? 'vector' : 'free');
+  return [
+    { ...last, hOut: lerp(last.p, first.p, THIRD), type: side(last) },
+    { ...first, hIn: lerp(first.p, last.p, THIRD), type: side(first) },
+  ];
+}
+
+const reversed = (c: Curve): Curve => ({ ...c, nodes: [...c.nodes].reverse().map((n) => ({ ...n, hIn: n.hOut, hOut: n.hIn })) });
+
+/** Join two open lines at their nearest ends, keeping the first one's name and style. If the other ends meet too, close the loop. */
+export function joinCurves(a: Curve, b: Curve, reach: number): Curve {
+  const options = [a, reversed(a)].flatMap((x) => [b, reversed(b)].map((y) => ({ x, y, gap: dist(x.nodes[x.nodes.length - 1].p, y.nodes[0].p) })));
+  const { x, y, gap } = options.reduce((best, o) => (o.gap < best.gap ? o : best));
+  const last = x.nodes[x.nodes.length - 1];
+  const first = y.nodes[0];
+  let out: Curve;
+  if (gap <= reach) {
+    const at = x.nodes.length - 1;
+    out = settle({ ...a, nodes: [...x.nodes.slice(0, -1), meet(last, first), ...y.nodes.slice(1)] }, at);
+    out = smoothIfNearly(out, at);
+  } else {
+    out = { ...a, nodes: [...x.nodes.slice(0, -1), ...bridge(last, first), ...y.nodes.slice(1)] };
+  }
+  return dist(out.nodes[0].p, out.nodes[out.nodes.length - 1].p) <= reach ? closeCurve(out, reach) : out;
 }
 
 /** Cut a loop at a node, which becomes both ends. */

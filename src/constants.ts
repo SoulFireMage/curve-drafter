@@ -62,3 +62,16 @@ export const CROP_MARGIN = 0.04;
 export const AUTOSAVE_MS = 400;
 /** Give up waiting for the browser's database at launch after this long, so the pen always works. */
 export const STORAGE_WAIT_MS = 3000;
+
+/** Reference pictures larger than this are scaled down when they are brought in. */
+export const MAX_PICTURE_SIDE = 4096;
+export const GRID_SIZES = [10, 20, 25, 50, 100, 200];
+/** Gap between picked lines and the frame round them. */
+export const FRAME_PAD_PX = 14;
+/** The frame is never smaller than this, so there is always room to grab the middle. */
+export const FRAME_MIN_PX = 120;
+export const ROTATE_ARM_PX = 44;
+/** Turning clicks into place near every multiple of this. */
+export const ROTATE_STEP_DEG = 15;
+export const ROTATE_CATCH_DEG = 3;
+export const COPY_OFFSET_PX = 28;
