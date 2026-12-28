@@ -1,7 +1,7 @@
 // Pen draws and edits, fingers only navigate. A mouse stands in for the pen on a desktop.
 import { type Matrix, apply, boxAround, centre, move, reflection, resize, rotate, turned } from './affine';
 import type { App } from './app';
-import { DOUBLE_TAP_MS, DRAG_START_PX, GRAB_RADIUS_PX, HANDLE_PREFERENCE_PX, LONG_PRESS_MS, PALM_UNDO_MS, PAN_START_PX, ROTATE_CATCH_DEG, ROTATE_STEP_DEG } from './constants';
+import { CLOSE_MERGE_PX, DOUBLE_TAP_MS, DRAG_START_PX, GRAB_RADIUS_PX, HANDLE_PREFERENCE_PX, LONG_PRESS_MS, PALM_UNDO_MS, PAN_START_PX, ROTATE_CATCH_DEG, ROTATE_STEP_DEG } from './constants';
 import { frameOf } from './frame';
 import { type HandleSide, REFERENCE, inReference, liveHandles } from './model';
 import type { Renderer } from './render';
@@ -10,7 +10,7 @@ import { type Size, type View, pinchView, toDoc, toScreen, zoomView } from './vi
 
 /** `via` maps the screen's side of a symmetrical line to the side its nodes describe, when the pen is on the reflection. */
 type Grab = { node: number; side: HandleSide | null; via: Matrix | null };
-type Hold = { kind: 'inside' } | { kind: 'corner'; opposite: Vec } | { kind: 'turn'; about: Vec };
+type Hold = { kind: 'inside'; swap?: boolean } | { kind: 'corner'; opposite: Vec } | { kind: 'turn'; about: Vec };
 type PenAction =
   | { kind: 'draw'; points: Vec[]; travelled: boolean }
   | { kind: 'line'; to: Vec; travelled: boolean }
@@ -92,7 +92,7 @@ export class Input {
       this.pen = { id: e.pointerId, start: p, action: { kind: 'line', to: p, travelled: false } };
       this.ink.startInk(this.surface.view.scale);
     } else if (this.app.tool === 'move') {
-      this.pen = { id: e.pointerId, start: p, action: { kind: 'arrange', hold: this.holdAt(p), from: null, to: p, moved: false } };
+      this.pen = { id: e.pointerId, start: p, action: { kind: 'arrange', hold: this.takeHold(p), from: null, to: p, moved: false } };
     } else {
       const grab = this.grabAt(p);
       const action: PenAction = { kind: 'press', grab, from: null, moved: false };
@@ -154,6 +154,7 @@ export class Input {
     if (action.kind === 'arrange') {
       if (dist(p, start) >= DRAG_START_PX) action.moved = true;
       if (!action.moved) return;
+      if (!action.from && action.hold?.kind === 'inside' && action.hold.swap) this.app.swapHalves();
       action.from ??= crossing(start, p);
       action.to = p;
       if (action.hold) this.arrange(action.hold, toDoc(this.surface.view, action.from), toDoc(this.surface.view, p));
@@ -201,6 +202,10 @@ export class Input {
       else this.app.pickInside(boxAround([toDoc(view, start), toDoc(view, action.to)]));
       return;
     }
+    if (this.app.joining) {
+      if (!action.moved) this.app.tapJoin(toDoc(view, start), GRAB_RADIUS_PX / view.scale, CLOSE_MERGE_PX / view.scale);
+      return;
+    }
     if (action.moved) {
       this.app.finish();
       return;
@@ -241,7 +246,7 @@ export class Input {
     const at = toDoc(view, p);
     const id = app.curveNear(at, GRAB_RADIUS_PX / view.scale);
     const picture = app.state.drawing.reference;
-    if (id) app.togglePick(id);
+    if (id) app.togglePick(id, at);
     else if (picture?.visible && !picture.locked && inReference(picture, at)) app.pick([REFERENCE]);
     else app.pick([]);
   }
@@ -262,6 +267,15 @@ export class Input {
     const [at, hold] = targets.reduce((best, t) => (dist(p, t[0]) < dist(p, best[0]) ? t : best));
     if (dist(p, at) <= GRAB_RADIUS_PX) return hold;
     return p.x >= c[0].x && p.x <= c[2].x && p.y >= c[0].y && p.y <= c[2].y ? { kind: 'inside' } : null;
+  }
+
+  /** What the pen takes hold of. On the other half of a symmetrical line, that half now leads. */
+  private takeHold(p: Vec): Hold | null {
+    const hold = this.holdAt(p);
+    if (hold && hold.kind !== 'inside') return hold;
+    const { view } = this.surface;
+    if (!this.app.onOtherHalf(toDoc(view, p), GRAB_RADIUS_PX / view.scale, !!hold)) return hold;
+    return { kind: 'inside', swap: true }; // only once it is dragged: a tap still means the line
   }
 
   private arrange(hold: Hold, from: Vec, to: Vec): void {
@@ -347,7 +361,7 @@ export class Input {
   /** Nearest node or handle under the pen, leaning towards the selected node's handles. */
   private grabAt(p: Vec): Grab | null {
     const curve = this.app.curve;
-    if (!curve) return null;
+    if (!curve || this.app.joining) return null;
     const { view } = this.surface;
     let best = Infinity;
     let grab: Grab | null = null;

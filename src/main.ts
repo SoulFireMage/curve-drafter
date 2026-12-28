@@ -22,7 +22,7 @@ const menu = $('#node-menu');
 const colours = $('#colours');
 const mirrorMenu = $('#mirror-menu');
 const popups = [menu, colours, mirrorMenu];
-const tools = [...document.querySelectorAll<HTMLButtonElement>('#tools button')];
+const tools = [...document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]')];
 const sides = [...document.querySelectorAll<HTMLElement>('.side')];
 const bars = [...document.querySelectorAll<HTMLElement>('.bar')];
 
@@ -90,6 +90,11 @@ function showControls(): void {
   button('#pick-all').textContent = app.allPicked ? 'Pick none' : 'Pick all';
   button('#pick-all').disabled = !state.drawing.curves.length;
   button('#clone-line').disabled = !curve;
+  button('#join-ends').disabled = !app.anyFreeEnd;
+  button('#join-ends').setAttribute('aria-pressed', String(!!app.joining));
+  button('#matched').hidden = !app.anyLinked;
+  button('#matched').disabled = !app.canMatch;
+  button('#matched').setAttribute('aria-pressed', String(app.matched));
   button('#clone').disabled = button('#mirror').disabled = !lines;
   button('#join').disabled = !app.canJoin;
   $<HTMLButtonElement>('[data-link]').disabled = app.pickedCurves.every((c) => c.mirror);
@@ -118,8 +123,10 @@ function hintText(): string {
     if (app.referencePicked) return 'Drag the picture into place. When it is right, lock it under Page.';
     if (!picked.length) return drawing.curves.length ? 'Tap lines to pick them, or drag a box round them.' : 'Nothing to move yet. Tap Draw first.';
     if (app.repeats) return 'Put the clone where you want it. Clone again repeats the same step.';
+    if (app.matched) return 'Both sides move to match. Turn off Keep centred to move them together.';
     return app.canJoin ? 'Drag to move, or tap Join to make these one line.' : 'Drag to move. Corners resize, and the round handle turns.';
   }
+  if (app.joining) return app.joining.first ? 'Now tap the end to join it to. A straight side fills any gap.' : 'Tap an end of a line, then the end to join it to.';
   if (!curveId) return drawing.curves.length ? 'Tap a line to show its nodes.' : 'Nothing to adjust yet. Tap Draw first.';
   if (curve?.mirror && node === null) return 'Drag a node on either side, and the other side follows.';
   if (node === null) return 'Drag a node to move it, or tap the line to add one.';
@@ -211,6 +218,8 @@ onTap('#auto-thin', () => app.setThin(app.state.thinFrom === null, view.scale));
 onTap('#symmetry', () => app.setSymmetry({ on: !app.state.drawing.symmetry.on }));
 onTap('#pick-all', () => app.pickAll());
 for (const id of ['#clone', '#clone-line']) onTap(id, () => app.clone(COPY_OFFSET_PX / view.scale));
+onTap('#join-ends', () => app.toggleJoining());
+onTap('#matched', () => app.setMatched(!app.matched));
 onTap('#join', () => app.join(CLOSE_MERGE_PX / view.scale));
 onTap('#delete-picked', () => app.deletePicked());
 onTap('#loop', () => app.toggleClosed(CLOSE_MERGE_PX / view.scale));

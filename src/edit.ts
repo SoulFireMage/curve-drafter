@@ -240,6 +240,68 @@ function bridge(last: CurveNode, first: CurveNode): [CurveNode, CurveNode] {
 
 const reversed = (c: Curve): Curve => ({ ...c, nodes: [...c.nodes].reverse().map((n) => ({ ...n, hIn: n.hOut, hOut: n.hIn })) });
 
+/** An end of an open line. `far` when it is on the reflected side of a symmetrical one. */
+export interface End {
+  readonly id: string;
+  readonly end: 'first' | 'last';
+  readonly far: boolean;
+  readonly p: Vec;
+}
+
+/** The ends of a line that are not already joined to something. */
+export function freeEnds(c: Curve): End[] {
+  if (c.closed) return [];
+  const other = otherSide(c);
+  return (['first', 'last'] as const).flatMap((end) => {
+    const i = end === 'first' ? 0 : c.nodes.length - 1;
+    if (isAxisEnd(c, i)) return [];
+    const near: End = { id: c.id, end, far: false, p: c.nodes[i].p };
+    return other ? [near, { ...near, far: true, p: other.nodes[i].p }] : [near];
+  });
+}
+
+/** Both ordinary, or both symmetrical about the same centre line. Otherwise one line can't stand for the two. */
+export const canPair = (a: Curve, b: Curve): boolean => (a.mirror && b.mirror ? b.mirror.every((p) => onAxis(a.mirror!, p)) : !a.mirror && !b.mirror);
+
+/** One straight side, which has nothing to enclose. */
+function isStraight(c: Curve): boolean {
+  const [a, b] = c.nodes;
+  // If it ends where it began, a handle gives the direction instead.
+  const along = unit(sub([b.p, a.hOut, b.hIn].find((p) => dist(p, a.p) > 1e-6) ?? a.p, a.p));
+  const off = (p: Vec) => Math.abs(along.x * (p.y - a.p.y) - along.y * (p.x - a.p.x));
+  return c.nodes.length === 2 && off(a.hOut) < 1e-3 && off(b.hIn) < 1e-3;
+}
+
+/** Whether these two ends can be joined into one line. */
+export function endsPair(a: Curve, x: End, b: Curve, y: End): boolean {
+  if (a.id !== b.id) return canPair(a, b);
+  // The two ends of one side make a loop. An end and its own reflection meet in the middle.
+  return x.far === y.far ? x.end !== y.end && !isStraight(a) : x.end === y.end;
+}
+
+/** Join two chosen ends. `node` is where they meet. The first line's name and style are kept. */
+export function joinEnds(a: Curve, x: End, b: Curve, y: End, reach: number): { curve: Curve; node: number } {
+  if (a.id === b.id) {
+    if (x.far === y.far) return { curve: closeCurve(a, reach), node: 0 };
+    const curve = meetReflection(a, x.end, reach);
+    return { curve, node: x.end === 'first' ? 0 : curve.nodes.length - 1 };
+  }
+  const second = x.far === y.far ? b : { ...otherSide(b)!, mirror: b.mirror };
+  const from = x.end === 'last' ? a : reversed(a);
+  return { curve: joinInOrder(from, y.end === 'first' ? second : reversed(second), reach), node: a.nodes.length - 1 };
+}
+
+/** Carry an end of a symmetrical line to the centre line: it moves there if close, or a straight side fills the gap. */
+function meetReflection(c: Curve, end: End['end'], reach: number): Curve {
+  if (end === 'first') return reversed(meetReflection(reversed(c), 'last', reach));
+  const last = c.nodes[c.nodes.length - 1];
+  const foot = footOn(c.mirror!, last.p);
+  const landed = landOnAxis(c, c.nodes.length - 1, reach / 2); // each side goes half way
+  if (isAxisEnd(landed, c.nodes.length - 1)) return landed;
+  const [from, to] = bridge(last, { p: foot, hIn: foot, hOut: foot, type: 'vector' });
+  return { ...c, nodes: [...c.nodes.slice(0, -1), from, to] };
+}
+
 /** Join two open lines at their nearest ends, keeping the first one's name and style. If the other ends meet too, close the loop. */
 export function joinCurves(a: Curve, b: Curve, reach: number): Curve {
   const other = otherSide(b);
@@ -249,16 +311,22 @@ export function joinCurves(a: Curve, b: Curve, reach: number): Curve {
   const options = firsts.flatMap((x) =>
     seconds.filter((y) => !isAxisEnd(y, 0)).map((y) => ({ x, y, gap: dist(x.nodes[x.nodes.length - 1].p, y.nodes[0].p) })),
   );
-  const { x, y, gap } = options.reduce((best, o) => (o.gap < best.gap ? o : best));
+  const { x, y } = options.reduce((best, o) => (o.gap < best.gap ? o : best));
+  return joinInOrder(x, y, reach);
+}
+
+/** Join the end of x to the start of y. */
+function joinInOrder(x: Curve, y: Curve, reach: number): Curve {
   const last = x.nodes[x.nodes.length - 1];
   const first = y.nodes[0];
+  const gap = dist(last.p, first.p);
   let out: Curve;
   if (gap <= reach) {
     const at = x.nodes.length - 1;
-    out = settle({ ...a, nodes: [...x.nodes.slice(0, -1), meet(last, first), ...y.nodes.slice(1)] }, at);
+    out = settle({ ...x, nodes: [...x.nodes.slice(0, -1), meet(last, first), ...y.nodes.slice(1)] }, at);
     out = smoothIfNearly(out, at);
   } else {
-    out = { ...a, nodes: [...x.nodes.slice(0, -1), ...bridge(last, first), ...y.nodes.slice(1)] };
+    out = { ...x, nodes: [...x.nodes.slice(0, -1), ...bridge(last, first), ...y.nodes.slice(1)] };
   }
   if (isAxisEnd(out, 0) || isAxisEnd(out, out.nodes.length - 1)) return out;
   return dist(out.nodes[0].p, out.nodes[out.nodes.length - 1].p) <= reach ? closeCurve(out, reach) : out;

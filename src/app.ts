@@ -1,8 +1,8 @@
 // Application state and the actions on it. No DOM in here.
-import { type Axis, type Matrix, apply, turned, boxAround, centre, compose, corners, flipAcross, footOn, move, reflection } from './affine';
+import { type Axis, type Matrix, apply, turned, boxAround, centre, compose, corners, flipAcross, footOn, move, reflection, sameSide } from './affine';
 import { distToCubic } from './bezier';
 import { AXIS_SNAP_PX, DEFAULT_DETAIL, PAGE_HEIGHT, PAGE_WIDTH, STROKE_COLOUR, STROKE_WIDTH, WIDTHS } from './constants';
-import { addNode, closeCurve, collapses, deleteNode, hasFreeEnd, joinCurves, landOnAxis, liesOn, linked, openCurve, outlines, setNodeType, settle } from './edit';
+import { type End, addNode, canPair, closeCurve, collapses, deleteNode, endsPair, freeEnds, hasFreeEnd, joinCurves, joinEnds, landOnAxis, liesOn, linked, openCurve, outlines, setNodeType, settle } from './edit';
 import { fitStroke } from './fit';
 import { History } from './history';
 import {
@@ -20,6 +20,7 @@ import {
   centreLine,
   curveBox,
   isAxisEnd,
+  otherSide,
   isOpenEnd,
   moveHandle,
   moveNode,
@@ -59,8 +60,13 @@ export interface State {
    * differently for finer work: Width then no longer applies to the line.
    */
   readonly fresh: { readonly points: readonly Vec[] | null; readonly px: number; readonly detail: number; readonly axis?: Axis; readonly pen?: number; readonly loose?: boolean } | null;
+  /**
+   * For picked symmetrical lines, whether the reflected half leads in the Move tool. Lines missing from here follow the rest.
+   * Forgotten when something else is picked.
+   */
+  readonly halves: Readonly<Record<string, boolean>>;
   /** The last clones made, and how each differs from what it was cloned from. Cloning them again repeats that step. */
-  readonly cloned: { readonly ids: readonly string[]; readonly step: Matrix } | null;
+  readonly cloned: { readonly ids: readonly string[]; readonly step: Matrix; readonly how: string } | null;
   /** For new lines. Kept here so that undoing a style change also puts the toolbar back. */
   readonly style: Style;
   /** Auto-thin: the zoom at which `style` is the true width. Zoomed in further, the pen thins to match. Null when off. */
@@ -75,12 +81,15 @@ const blank = (): State => ({
   node: null,
   fresh: null,
   cloned: null,
+  halves: {},
   style: { stroke: STROKE_COLOUR, strokeWidth: STROKE_WIDTH },
   thinFrom: null,
 });
 
 /** When meeting the centre line would flatten a line onto it, leave the line where it was instead. */
 const keepLinked = (c: Curve): Partial<Curve> => (c.mirror ? c : {});
+
+const sameEnd = (a: End, b: End): boolean => a.id === b.id && a.end === b.end && a.far === b.far;
 
 const sameIds = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id) => b.includes(id));
 
@@ -157,6 +166,7 @@ export class App {
   setTool(tool: Tool): void {
     this.finish();
     this.tool = tool;
+    this.joining = null;
     this.limitPicks();
     this.changed();
   }
@@ -179,12 +189,14 @@ export class App {
   }
   undo(): void {
     this.finish();
+    this.joining = null;
     this.history.undo();
     this.limitPicks();
     this.syncDetail();
   }
   redo(): void {
     this.finish();
+    this.joining = null;
     this.history.redo();
     this.limitPicks();
     this.syncDetail();
@@ -197,7 +209,8 @@ export class App {
   /** One undo step. */
   private commit(change: Partial<State>): void {
     this.finish();
-    const next = { ...this.state, ...change };
+    this.joining = null;
+    const next = { ...this.state, ...(change.picked && { halves: {} }), ...change };
     // Numbers are used again after a line is deleted, so a new line must not inherit an old clone's step.
     const gone = next.cloned?.ids.some((id) => !next.drawing.curves.some((c) => c.id === id));
     this.history.commit(gone ? { ...next, cloned: null } : next);
@@ -303,17 +316,24 @@ export class App {
     const keep = this.curveId === curveId;
     this.finish();
     const now = this.history.present;
-    this.history.replace({ ...now, picked: curveId ? [curveId] : [], node, fresh: keep ? now.fresh : null });
+    this.history.replace({ ...now, picked: curveId ? [curveId] : [], halves: keep ? now.halves : {}, node, fresh: keep ? now.fresh : null });
     this.changed();
   }
-  pick(ids: readonly string[]): void {
+  pick(ids: readonly string[], halves: State['halves'] = {}): void {
     this.finish();
-    this.history.replace({ ...this.history.present, picked: ids, node: null, fresh: null });
+    this.history.replace({ ...this.history.present, picked: ids, halves, node: null, fresh: null });
     this.changed();
   }
-  togglePick(id: string): void {
+  /** `at` is where it was tapped: on a symmetrical line, that half then follows the pen. */
+  togglePick(id: string, at?: Vec): void {
+    let { halves } = this.state;
+    const c = this.state.drawing.curves.find((x) => x.id === id);
+    if (at && c?.mirror) {
+      const off = (p: Vec) => Math.min(...segments(c).map((s) => distToCubic(p, s)));
+      halves = { ...halves, [id]: off(apply(reflection(c.mirror), at)) < off(at) };
+    }
     const picked = this.referencePicked ? [] : this.state.picked;
-    this.pick(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id]);
+    this.pick(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id], halves);
   }
   get allPicked(): boolean {
     const can = this.state.drawing.curves.filter(editable);
@@ -324,12 +344,21 @@ export class App {
   }
   /** Add every line that lies wholly inside the box. */
   pickInside(box: Box): void {
+    const within = (c: Curve | null) => {
+      const b = c && curveBox(c);
+      return !!b && b.x0 >= box.x0 && b.y0 >= box.y0 && b.x1 <= box.x1 && b.y1 <= box.y1;
+    };
+    const halves = { ...this.state.halves };
     const inside = this.state.drawing.curves.filter((c) => {
-      const b = curveBox(c);
-      return editable(c) && b.x0 >= box.x0 && b.y0 >= box.y0 && b.x1 <= box.x1 && b.y1 <= box.y1;
+      if (!editable(c)) return false;
+      if (!c.mirror) return within(c);
+      // One half of a symmetrical line is enough, and is then the half that follows the pen.
+      const [near, far] = [within({ ...c, mirror: null }), within(otherSide(c))];
+      if (near !== far) halves[c.id] = far;
+      return near || far;
     });
     const before = this.referencePicked ? [] : this.state.picked;
-    this.pick([...new Set([...before, ...inside.map((c) => c.id)])]);
+    this.pick([...new Set([...before, ...inside.map((c) => c.id)])], halves);
   }
 
   /** Nearest visible, unlocked curve within `reach` document units. */
@@ -479,9 +508,82 @@ export class App {
   get pickedBox(): Box | null {
     const { drawing, picked } = this.history.present;
     if (picked[0] === REFERENCE) return drawing.reference && boxAround(referenceCorners(drawing.reference));
-    const ids = new Set(picked);
-    const points = drawing.curves.filter((c) => ids.has(c.id)).flatMap((c) => corners(curveBox(c)));
+    const { matched } = this;
+    return this.boxOf(this.basePicked.map((c) => (matched ? this.activeHalf(c) : c)));
+  }
+  private boxOf(curves: readonly Curve[]): Box | null {
+    const points = curves.flatMap((c) => corners(curveBox(c)));
     return points.length ? boxAround(points) : null;
+  }
+
+  // Symmetrical lines in the Move tool -------------------------------------------------------------------
+  private wantMatched = true;
+  /** What is picked, as it was before any drag in progress. */
+  private get basePicked(): Curve[] {
+    const { drawing, picked } = this.history.present;
+    const ids = new Set(picked);
+    return drawing.curves.filter((c) => ids.has(c.id));
+  }
+  get anyLinked(): boolean {
+    return this.basePicked.some((c) => c.mirror);
+  }
+  /** Sides that meet in the middle would be torn apart by moving them opposite ways, so those move as one. */
+  get canMatch(): boolean {
+    const linkedOnes = this.basePicked.filter((c) => c.mirror);
+    return linkedOnes.length > 0 && !linkedOnes.some((c) => isAxisEnd(c, 0) || isAxisEnd(c, c.nodes.length - 1));
+  }
+  /** Moving one half of a symmetrical line moves the other to match, about a centre line that stays put. */
+  get matched(): boolean {
+    return this.wantMatched && this.canMatch;
+  }
+  setMatched(on: boolean): void {
+    this.finish();
+    this.wantMatched = on;
+    this.changed();
+  }
+  private isFar(c: Curve): boolean {
+    const { halves } = this.history.present;
+    if (!c.mirror || c.id in halves) return halves[c.id] ?? false;
+    // Nobody said which half, so take the one on the same side as the rest.
+    const middle = (x: Curve) => centre(curveBox({ ...x, mirror: null }));
+    const linkedOnes = this.basePicked.filter((x) => x.mirror);
+    const lead = linkedOnes.find((x) => x.id in halves) ?? linkedOnes[0];
+    if (!lead) return false;
+    const at = halves[lead.id] ? apply(reflection(lead.mirror!), middle(lead)) : middle(lead);
+    return !sameSide(c.mirror, at, middle(c));
+  }
+  /** Which half of each picked line leads, written down so that it holds even when they are moved across the centre line. */
+  private settledHalves(turned = false): State['halves'] {
+    return Object.fromEntries(this.basePicked.filter((c) => c.mirror).map((c) => [c.id, this.isFar(c) !== turned]));
+  }
+  private activeHalf(c: Curve): Curve {
+    return (this.isFar(c) && otherSide(c)) || { ...c, mirror: null };
+  }
+  /** The pen is on the other halves of what is picked, so those now follow it. */
+  swapHalves(): void {
+    this.finish();
+    this.history.replace({ ...this.history.present, halves: this.settledHalves(true) });
+    this.changed();
+  }
+  /** Whether the pen is on the other half of what is picked, not the half that moves now. `inFrame` if that is under it too. */
+  onOtherHalf(p: Vec, reach: number, inFrame: boolean): boolean {
+    if (!this.matched) return false;
+    const off = (c: Curve) => Math.min(...segments(c).map((s) => distToCubic(p, s)));
+    const others = this.basePicked.flatMap((c) => (c.mirror ? [this.isFar(c) ? { ...c, mirror: null } : otherSide(c)!] : []));
+    const near = Math.min(...others.map(off));
+    if (near <= reach && near < Math.min(...this.basePicked.map((c) => off(this.activeHalf(c))))) return true;
+    const within = (b: Box) => p.x >= b.x0 - reach && p.x <= b.x1 + reach && p.y >= b.y0 - reach && p.y <= b.y1 + reach;
+    return !inFrame && others.some((c) => within(curveBox(c)));
+  }
+  private arranged(c: Curve, m: Matrix, matched: boolean): Curve {
+    if (!matched || !c.mirror) return transformCurve(c, m);
+    const r = reflection(c.mirror);
+    const own = this.isFar(c) ? compose(compose(r, m), r) : m;
+    return { ...transformCurve({ ...c, mirror: null }, own), mirror: c.mirror };
+  }
+  /** Which halves move, and how. A step can only be repeated in the way it was made. */
+  private how(curves: readonly Curve[]): string {
+    return this.matched ? curves.map((c) => (this.isFar(c) ? 'far' : 'near')).join() : 'together';
   }
   /** Keep a move on the grid, if snapping is on. */
   snapMove(by: Vec): Vec {
@@ -497,7 +599,7 @@ export class App {
     }
     const base = this.history.present;
     this.motion = m;
-    this.preview = { ...base, drawing: this.transformed(base, m), fresh: null, cloned: this.stepAfter(base, m) };
+    this.preview = { ...base, drawing: this.transformed(base, m), fresh: null, halves: this.settledHalves(), cloned: this.stepAfter(base, m) };
     this.changed();
   }
   private transformed({ drawing, picked }: State, m: Matrix): Drawing {
@@ -505,7 +607,8 @@ export class App {
       return { ...drawing, reference: drawing.reference && transformReference(drawing.reference, m) };
     }
     const ids = new Set(picked);
-    return { ...drawing, curves: drawing.curves.map((c) => (ids.has(c.id) ? transformCurve(c, m) : c)) };
+    const { matched } = this;
+    return { ...drawing, curves: drawing.curves.map((c) => (ids.has(c.id) ? this.arranged(c, m, matched) : c)) };
   }
 
   flip(axis: 'x' | 'y'): void {
@@ -513,7 +616,7 @@ export class App {
     const box = this.pickedBox;
     if (!box || this.referencePicked) return;
     const m = flipAcross(axis, centre(box)[axis]);
-    this.commit({ drawing: this.transformed(this.state, m), fresh: null, cloned: this.stepAfter(this.state, m) });
+    this.commit({ drawing: this.transformed(this.state, m), fresh: null, halves: this.settledHalves(), cloned: this.stepAfter(this.state, m) });
   }
   /** A mirrored copy against one edge of what is picked, so half a hull becomes a whole one. */
   mirrorCopy(side: Side): void {
@@ -526,7 +629,7 @@ export class App {
   /** Whether Clone would repeat the last step, rather than start with a small offset. */
   get repeats(): boolean {
     const { cloned, picked } = this.state;
-    return !!cloned && sameIds(cloned.ids, picked);
+    return !!cloned && sameIds(cloned.ids, picked) && cloned.how === this.how(this.basePicked);
   }
   /**
    * Copy the picked lines and pick the copies, ready to move. Cloning a clone repeats whatever was done to it since,
@@ -541,7 +644,8 @@ export class App {
   }
   /** Moving fresh clones changes the step that the next one repeats. */
   private stepAfter({ cloned, picked }: State, m: Matrix): State['cloned'] {
-    if (!cloned || sameIds(cloned.ids, picked)) return cloned && { ...cloned, step: compose(cloned.step, m) };
+    if (!cloned) return null;
+    if (sameIds(cloned.ids, picked)) return cloned.how === this.how(this.basePicked) ? { ...cloned, step: compose(cloned.step, m) } : null;
     return cloned.ids.some((id) => picked.includes(id)) ? null : cloned; // moved with other lines, or only in part
   }
   /** Copies go on top. `both` keeps the originals picked too, ready to be moved or joined together. */
@@ -552,13 +656,17 @@ export class App {
     if (!originals.length) return;
     const numbers = this.freeNumbers(originals.length);
     const names = new Set(drawing.curves.map((c) => c.name));
-    const copies = originals.map((c, i) => ({ ...transformCurve(c, m), id: `curve-${numbers[i]}`, name: copyName(c.name, names) }));
+    const { matched } = this;
+    const copies = originals.map((c, i) => ({ ...this.arranged(c, m, matched), id: `curve-${numbers[i]}`, name: copyName(c.name, names) }));
     const ids = copies.map((c) => c.id);
+    const how = this.how(originals);
+    const halves = Object.fromEntries(copies.map((c, i) => [c.id, this.isFar(originals[i])]));
     this.commitDrawing({ curves: [...drawing.curves, ...copies] }, {
       picked: both ? [...picked, ...ids] : ids,
       node: null,
       fresh: null,
-      cloned: both ? null : { ids, step: m },
+      halves: both ? { ...this.settledHalves(), ...halves } : halves,
+      cloned: both ? null : { ids, step: m, how },
     });
   }
 
@@ -567,8 +675,7 @@ export class App {
     const two = this.pickedCurves;
     if (two.length !== 2 || two.some((c) => c.closed)) return false;
     if (!two.every(hasFreeEnd)) return false; // both ends already meet the other side
-    const [a, b] = two.map((c) => c.mirror);
-    return a && b ? b.every((p) => onAxis(a, p)) : !a && !b;
+    return canPair(two[0], two[1]);
   }
   join(reach: number): void {
     this.finish();
@@ -578,6 +685,59 @@ export class App {
     const curves = this.state.drawing.curves.filter((c) => c !== b).map((c) => (c === a ? joined : c));
     this.commitDrawing({ curves }, { picked: [a.id], node: null, fresh: null, cloned: null });
   }
+  // Joining chosen ends, in the Adjust tool ---------------------------------------------------------------
+  /** Set while choosing ends to join. `first` is the one already chosen. */
+  joining: { readonly first: End | null } | null = null;
+
+  /** Start choosing, from the selected node if it is a free end and it's clear which side is meant. Calling again gives up. */
+  toggleJoining(): void {
+    this.finish();
+    const { curve, state } = this;
+    const end = curve && state.node === 0 ? 'first' : curve && state.node === curve.nodes.length - 1 ? 'last' : null;
+    this.joining = this.joining ? null : { first: (end && !curve!.mirror && freeEnds(curve!).find((e) => e.end === end)) || null };
+    this.changed();
+  }
+  get anyFreeEnd(): boolean {
+    return this.state.drawing.curves.some((c) => editable(c) && hasFreeEnd(c));
+  }
+  /** The ends that can be tapped now. */
+  get joinTargets(): End[] {
+    const { drawing } = this.state;
+    const first = this.joining?.first;
+    const a = first && drawing.curves.find((c) => c.id === first.id);
+    return drawing.curves.filter(editable).flatMap((c) => freeEnds(c).filter((e) => !a || sameEnd(e, first!) || endsPair(a, first!, c, e)));
+  }
+  /** Choose an end by tapping it, or by tapping its line nearer to that end than the other. */
+  tapJoin(p: Vec, reach: number, merge: number): void {
+    if (!this.joining) return;
+    const { first } = this.joining;
+    const off = (e: End) => dist(e.p, p);
+    const closest = (ends: End[]) => ends.reduce<End | null>((best, e) => (!best || off(e) < off(best) ? e : best), null);
+    // Work out which end was meant before asking whether it will do, so a wrong tap can't join something else.
+    const all = this.state.drawing.curves.filter(editable).flatMap(freeEnds);
+    const id = this.curveNear(p, reach);
+    const meant = closest(all.filter((e) => off(e) <= reach)) ?? closest(all.filter((e) => e.id === id));
+    if (!meant) return;
+    let chosen: End | null = meant;
+    if (first) {
+      // Where ends lie on each other, a second tap means the other one.
+      const targets = this.joinTargets.filter((e) => dist(e.p, meant.p) <= reach / 6);
+      chosen = closest(targets.filter((e) => !sameEnd(e, first))) ?? closest(targets);
+      if (!chosen) return;
+    }
+    if (!first || sameEnd(first, chosen)) {
+      this.joining = { first: first ? null : chosen };
+      this.changed();
+      return;
+    }
+    const { drawing } = this.state;
+    const find = (e: End) => drawing.curves.find((c) => c.id === e.id)!;
+    const [a, b] = [find(first), find(chosen)];
+    const { curve, node } = joinEnds(a, first, b, chosen, merge);
+    const curves = drawing.curves.filter((c) => c === a || c !== b).map((c) => (c === a ? curve : c));
+    this.commitDrawing({ curves }, { picked: [a.id], node: Math.min(node, curve.nodes.length - 1), fresh: null, cloned: null });
+  }
+
   /** Give picked lines a linked reflection in the centre line. */
   link(px: number): void {
     this.finish();
@@ -663,7 +823,7 @@ export class App {
   }
   /** Put the centre line through the middle of the picked lines. */
   centreOnPicked(): void {
-    const box = this.pickedBox;
+    const box = this.boxOf(this.basePicked);
     if (box) this.setSymmetry({ on: true, at: centre(box)[this.state.drawing.symmetry.axis] });
   }
   setPage(width: number, height: number): void {

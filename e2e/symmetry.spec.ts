@@ -169,3 +169,61 @@ test('the lines list keeps the keyboard in place', async () => {
   await settle();
   await expect(page.locator('#line-list li').first().locator('button').first()).toBeFocused();
 });
+
+test('two ends are tapped and become one line', async ({}, info) => {
+  const [x, y] = mid;
+  await penDrag([[x - 150, y - 60], [x - 100, y - 90], [x - 50, y - 60]]);
+  await penDrag([[x + 50, y + 60], [x + 100, y + 90], [x + 150, y + 60]]);
+  await tool('Adjust');
+  await everyToolReachable();
+  await tool('Join');
+  await settle();
+  await expect(page.locator('.end').first()).toBeVisible();
+  await page.screenshot({ path: info.outputPath('join.png') });
+  const ends = await page.locator('.end').evaluateAll((all) =>
+    all.map((e) => e.getBoundingClientRect()).map((r) => [r.x + r.width / 2, r.y + r.height / 2] as [number, number]));
+  const by = (to: P) => ends.reduce((b, e) => (Math.hypot(e[0] - to[0], e[1] - to[1]) < Math.hypot(b[0] - to[0], b[1] - to[1]) ? e : b));
+  // The later line's nearer end may already be chosen, so begin from nothing.
+  if (await page.locator('.end.chosen').count()) await penDrag([await centreOf('.end.chosen')]);
+  await penDrag([by([x - 50, y - 60])]);
+  await expect(page.locator('.end.chosen')).toHaveCount(1);
+  await penDrag([by([x + 50, y + 60])]);
+  await expect(curves()).toHaveCount(1);
+  await expect(page.locator('.end')).toHaveCount(0);
+  await expect(page.locator('.node.chosen')).toHaveCount(1);
+  await tool('Undo');
+  await expect(curves()).toHaveCount(2);
+});
+
+test('dragging either half of a symmetrical line moves the other to match', async ({}, info) => {
+  await tool('Symmetry');
+  const x = await axisX();
+  const y = mid[1];
+  await penDrag([[x + 80, y - 40], [x + 110, y], [x + 80, y + 40]]);
+  await tool('Move');
+  await everyToolReachable();
+  await expect(page.locator('#matched')).toHaveAttribute('aria-pressed', 'true');
+  const a = await box();
+  // One half has the frame. Tapping the other only unpicks the line, and tapping again picks it by that half.
+  const first = await centreOf('#frame');
+  const other: P = [2 * x - first[0], y];
+  await penDrag([[other[0] + (other[0] > x ? 15 : -15), y]]);
+  await expect(page.locator('#frame')).toHaveCount(0);
+  await penDrag([[other[0] + (other[0] > x ? 15 : -15), y]]);
+  const frame = await centreOf('#frame');
+  expect(Math.sign(frame[0] - x)).toBe(Math.sign(other[0] - x));
+  // Drag the half without the frame outwards.
+  const side = frame[0] < x ? 1 : -1;
+  const at: P = [x + side * 95, y];
+  await penDrag([at, [at[0] + side * 6, y], [at[0] + side * 46, y]]);
+  const b = await box();
+  expect(b.width).toBeCloseTo(a.width + 80, 0);
+  expect(b.x + b.width / 2).toBeCloseTo(x, 0);
+  await page.screenshot({ path: info.outputPath('matched.png') });
+  await tool('Keep centred');
+  await expect(page.locator('#matched')).toHaveAttribute('aria-pressed', 'false');
+  await penDrag([[x, y], [x + 6, y], [x + 36, y]]);
+  const c = await box();
+  expect(c.width).toBeCloseTo(b.width, 0);
+  expect(c.x - b.x).toBeCloseTo(30, 0);
+});
