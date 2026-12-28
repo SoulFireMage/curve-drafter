@@ -52,7 +52,8 @@
           <header><h2>Page</h2><button type="button" data-shut>Close</button></header>
           <h3>Picture to trace</h3>
           <button type="button" id="add-picture" class="main">Add a picture</button>
-          <input id="picture-picker" type="file" accept="image/*" hidden />
+          <!-- No "accept": asking for images alone makes Chrome on Android show its photo picker, which hides some folders. -->
+          <input id="picture-picker" type="file" hidden />
           <div id="picture-settings">
             <div class="slider-row"><label for="opacity">Strength</label><div class="track" id="opacity-track"><input id="opacity" type="range" min="5" max="100" /></div></div>
             <div class="row">

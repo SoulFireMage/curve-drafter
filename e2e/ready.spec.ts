@@ -289,9 +289,31 @@ test('a slow picture is not added to a different drawing', async () => {
   await expect(page.locator('#picture')).toBeHidden();
 });
 
+test('a picture can come from any folder, even without a file type', async () => {
+  await tool('Page');
+  // Limiting this to images would bring back Android's photo picker.
+  await expect(page.locator('#picture-picker')).not.toHaveAttribute('accept');
+  const red = await redPicture();
+  // Playwright always fills in a type, so hand over the file from inside the page.
+  const type = await page.locator('#picture-picker').evaluate((el: HTMLInputElement, data) => {
+    const file = new File([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], 'side-shot');
+    const list = new DataTransfer();
+    list.items.add(file);
+    el.files = list.files;
+    const given = el.files[0].type;
+    el.dispatchEvent(new Event('change'));
+    return given;
+  }, red.buffer.toString('base64'));
+  expect(type).toBe('');
+  await expect(page.locator('#picture-note')).toContainText('Drag it into place');
+  await expect(page.locator('#picture')).toBeVisible();
+});
+
 test('a file that is not a picture is refused', async () => {
   await tool('Page');
   await page.locator('#picture-picker').setInputFiles({ name: 'x.png', mimeType: 'image/png', buffer: Buffer.from('nope') });
+  await expect(page.locator('#picture-note')).toContainText("isn't a picture");
+  await page.locator('#picture-picker').setInputFiles({ name: 'notes.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') });
   await expect(page.locator('#picture-note')).toContainText("isn't a picture");
   await expect(page.locator('#picture')).toBeHidden();
 });
