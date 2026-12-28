@@ -1,12 +1,12 @@
 // Pen draws and edits, fingers only navigate. A mouse stands in for the pen on a desktop.
 import { type Matrix, apply, boxAround, centre, move, reflection, resize, rotate, turned } from './affine';
 import type { App } from './app';
-import { CLOSE_MERGE_PX, DOUBLE_TAP_MS, DRAG_START_PX, GRAB_RADIUS_PX, HANDLE_PREFERENCE_PX, LONG_PRESS_MS, PALM_UNDO_MS, PAN_START_PX, ROTATE_CATCH_DEG, ROTATE_STEP_DEG } from './constants';
-import { frameOf } from './frame';
+import { CLOSE_MERGE_PX, DOUBLE_TAP_MS, DRAG_START_PX, GRAB_RADIUS_PX, HANDLE_PREFERENCE_PX, LONG_PRESS_MS, PALM_UNDO_MS, PAN_START_PX, ROTATE_CATCH_DEG, ROTATE_STEP_DEG, TWIST_START_DEG } from './constants';
+import { frameOf, inFrame } from './frame';
 import { type HandleSide, REFERENCE, inReference, liveHandles } from './model';
 import type { Renderer } from './render';
 import { type Vec, dist, dot, lerp, sub } from './vec';
-import { type Size, type View, pinchView, toDoc, toScreen, zoomView } from './view';
+import { type Size, type View, pinchView, screenMatrix, settleAngle, toDoc, toDocBy, toScreen, twist, wrapAngle, zoomView } from './view';
 
 /** `via` maps the screen's side of a symmetrical line to the side its nodes describe, when the pen is on the reflection. */
 type Grab = { node: number; side: HandleSide | null; via: Matrix | null };
@@ -44,6 +44,8 @@ export class Input {
   /** Touches to disregard until they lift: they were down when the pen landed, or landed after it. */
   private ignored = new Set<number>();
   private gesture: { before: View; at: number; moving: boolean; start: Vec } | null = null;
+  /** How far the two fingers now down have twisted, the last such reading that was beyond doubt, and the page's angle when they began. */
+  private twisting: { by: number; sure: number; from: number } | null = null;
   private lastTap: { node: number; at: number } | null = null;
   private pickedAt = -Infinity;
   private middle: { id: number; at: Vec } | null = null;
@@ -70,6 +72,7 @@ export class Input {
         return;
       }
       this.svg.setPointerCapture(e.pointerId);
+      this.twisting = null;
       this.touches.set(e.pointerId, p);
       this.gesture ??= { before: this.surface.view, at: performance.now(), moving: false, start: p };
       return;
@@ -115,6 +118,7 @@ export class Input {
 
   /** The pen has landed: any hand already on the glass is resting, not navigating. */
   private dropTouches(): void {
+    this.twisting = null;
     if (this.gesture?.moving && performance.now() - this.gesture.at < PALM_UNDO_MS) {
       this.surface.setView(this.gesture.before);
     }
@@ -176,11 +180,10 @@ export class Input {
     if (!action.moved || !action.grab) return;
     action.from ??= crossing(start, p);
     const { node, side, via } = action.grab;
-    const { scale } = this.surface.view;
-    const px = sub(p, action.from);
-    const by = { x: px.x / scale, y: px.y / scale };
+    const { view } = this.surface;
+    const by = toDocBy(view, sub(p, action.from));
     if (side) this.app.previewHandleMove(node, side, via ? turned(via, by) : by);
-    else this.app.previewNodeMove(node, by, 1 / scale, via);
+    else this.app.previewNodeMove(node, by, 1 / view.scale, via);
   };
 
   private up = (e: PointerEvent): void => {
@@ -207,7 +210,7 @@ export class Input {
     if (action.kind === 'arrange') {
       if (!action.moved) this.pickAt(start);
       else if (action.hold) this.app.finish();
-      else this.app.pickInside(boxAround([toDoc(view, start), toDoc(view, action.to)]));
+      else this.app.pickInside(boxAround([start, action.to]), screenMatrix(view));
       return;
     }
     if (this.app.joining) {
@@ -274,7 +277,7 @@ export class Input {
     ];
     const [at, hold] = targets.reduce((best, t) => (dist(p, t[0]) < dist(p, best[0]) ? t : best));
     if (dist(p, at) <= GRAB_RADIUS_PX) return hold;
-    return p.x >= c[0].x && p.x <= c[2].x && p.y >= c[0].y && p.y <= c[2].y ? { kind: 'inside' } : null;
+    return inFrame(frame, p) ? { kind: 'inside' } : null;
   }
 
   /** What the pen takes hold of. On the other half of a symmetrical line, that half now leads. */
@@ -326,6 +329,7 @@ export class Input {
   private endTouch(id: number): void {
     this.ignored.delete(id);
     if (!this.touches.delete(id)) return;
+    this.twisting = null;
     if (this.touches.size === 0) this.gesture = null;
   }
 
@@ -353,10 +357,25 @@ export class Input {
     if (!second) {
       this.surface.setView({ ...v, x: v.x + to.x - from.x, y: v.y + to.y - from.y });
     } else if (e.pointerId === first[0]) {
-      this.surface.setView(pinchView(v, from, second[1], to, second[1]));
+      this.pinch(from, second[1], to, second[1]);
     } else if (e.pointerId === second[0]) {
-      this.surface.setView(pinchView(v, first[1], from, first[1], to));
+      this.pinch(first[1], from, first[1], to);
     }
+  }
+
+  /** Two fingers zoom, move and, once they have clearly twisted, turn the page. */
+  private pinch(a0: Vec, b0: Vec, a1: Vec, b1: Vec): void {
+    const { view } = this.surface;
+    const t = (this.twisting ??= { by: 0, sure: 0, from: view.angle ?? 0 });
+    const by = twist(a0, b0, a1, b1);
+    // In a very fast slide one finger can seem to pass the other, and which way round is anyone's guess. No hand turns
+    // that far at once, so take whichever reading is closest to the last sure one.
+    if (Math.abs(by) > 90) t.by = t.sure + wrapAngle(t.by + by - t.sure);
+    else t.sure = t.by += by;
+    // Only the total counts. The browser reports one finger at a time, so a fast slide looks like a twist until the
+    // other finger catches up, and must then leave no trace.
+    const past = Math.max(0, Math.abs(t.by) - TWIST_START_DEG);
+    this.surface.setView(pinchView(view, a0, b0, a1, b1, past ? settleAngle(t.from + Math.sign(t.by) * past) : t.from));
   }
 
   private wheel = (e: WheelEvent): void => {

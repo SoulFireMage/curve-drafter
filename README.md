@@ -10,7 +10,7 @@ The full specification is in [curve-drafter-brief.md](curve-drafter-brief.md). I
 
 **Stages 1 to 3** were approved on the tablet. The first part of **stage 4** (symmetry, auto-thin, finer lines) is built and waiting for feedback:
 
-- **Pen draws and edits, fingers navigate.** One finger pans, two pinch-zoom. A resting palm is ignored.
+- **Pen draws and edits, fingers navigate.** One finger pans; two pinch to zoom and twist to turn the page. It takes a clear twist to start, and settles when nearly square. **Straighten** or **Fit** puts it back. Exports are never turned. A resting palm is ignored.
 - **Draw:** a freehand stroke becomes a smooth curve with few nodes. The hooks a pen leaves as it lands and lifts are trimmed. **Detail** refits the newest curve until you reshape it.
 - **Line:** drag out a straight line, then add nodes and pull it into shape.
 - **Adjust:** tap a line to select it, and tap it again to add a node. Drag nodes and handles. **Round** and **Sharp** switch the selected node; a long press or double tap opens the full menu. Circles are round nodes, squares are sharp ones.

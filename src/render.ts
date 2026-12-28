@@ -116,7 +116,7 @@ export class Renderer {
   }
 
   render(view: View, size: Size): void {
-    this.world.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.scale})`);
+    this.world.setAttribute('transform', `translate(${view.x} ${view.y}) rotate(${view.angle ?? 0}) scale(${view.scale})`);
     const { drawing, node } = this.app.state;
     this.renderPage(view);
     const seen = new Set<string>();

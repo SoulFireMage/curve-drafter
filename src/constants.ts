@@ -5,6 +5,10 @@
 export const DRAG_START_PX = 6;
 /** Movement needed before a single finger starts panning. */
 export const PAN_START_PX = 6;
+/** Two fingers must twist this far before the page turns, so an ordinary pinch never tilts it. */
+export const TWIST_START_DEG = 10;
+/** The page settles square (or on its side, or upside down) when this close. */
+export const TWIST_CATCH_DEG = 5;
 /** How close the pen must land to grab a node, handle or line (44 px target). */
 export const GRAB_RADIUS_PX = 22;
 /** Head start given to the selected node's handles when targets overlap. */
@@ -75,6 +79,8 @@ export const FRAME_PAD_PX = 14;
 /** The frame is never smaller than this, so there is always room to grab the middle. */
 export const FRAME_MIN_PX = 120;
 export const ROTATE_ARM_PX = 44;
+/** Room to take hold of the middle of the frame, or a corner, which the turning handle must leave clear. */
+export const FRAME_MIDDLE_PX = 44;
 /** Turning clicks into place near every multiple of this. */
 export const ROTATE_STEP_DEG = 15;
 export const ROTATE_CATCH_DEG = 3;

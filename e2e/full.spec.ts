@@ -103,8 +103,9 @@ test('hints, saving and updates each have their own place', async () => {
   await tool('Full screen');
   await expect.poll(isFull).toBe(true);
   await strip().click();
+  // The app itself hides the button again once it has looked for an update, so show it with a style.
+  await page.addStyleTag({ content: '#update { display: inline-flex !important; }' });
   await page.evaluate(() => {
-    document.querySelector<HTMLElement>('#update')!.hidden = false;
     document.querySelector('#saved')!.textContent = 'Saved, but without the picture';
   });
   const [hint, saved, update, bottom] = await Promise.all(['#hint', '#saved', '#update', '#bottom'].map(async (q) => (await page.locator(q).boundingBox())!));
