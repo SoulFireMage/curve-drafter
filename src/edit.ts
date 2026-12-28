@@ -266,7 +266,8 @@ export const canPair = (a: Curve, b: Curve): boolean => (a.mirror && b.mirror ? 
 /** One straight side, which has nothing to enclose. */
 function isStraight(c: Curve): boolean {
   const [a, b] = c.nodes;
-  const along = unit(sub(b.p, a.p));
+  // If it ends where it began, a handle gives the direction instead.
+  const along = unit(sub([b.p, a.hOut, b.hIn].find((p) => dist(p, a.p) > 1e-6) ?? a.p, a.p));
   const off = (p: Vec) => Math.abs(along.x * (p.y - a.p.y) - along.y * (p.x - a.p.x));
   return c.nodes.length === 2 && off(a.hOut) < 1e-3 && off(b.hIn) < 1e-3;
 }

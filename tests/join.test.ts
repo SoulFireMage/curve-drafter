@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { apply, move, reflection, resize, rotate } from '../src/affine';
 import { App } from '../src/app';
+import { freeEnds, endsPair } from '../src/edit';
 import { type Curve, curveBox, otherSide } from '../src/model';
 import { type Vec, dist } from '../src/vec';
 
@@ -134,6 +135,18 @@ describe('joining two chosen ends', () => {
     b.tapJoin({ x: mid - 100, y: 500 }, 24, 22); // no single line can do that
     expect(b.state.drawing).toBe(before);
     expect(b.joining!.first).not.toBeNull();
+  });
+  it('a one-curve loop that ends where it began can close', () => {
+    const { app } = make();
+    app.addLine({ x: 100, y: 100 }, { x: 300, y: 100 }, 1);
+    const p = { x: 100, y: 100 };
+    const loop = (hOut: Vec, hIn: Vec): Curve => ({
+      ...app.curve!,
+      nodes: [{ p, hIn: p, hOut, type: 'free' }, { p, hIn, hOut: p, type: 'free' }],
+    });
+    const pairs = (c: Curve) => endsPair(c, freeEnds(c)[0], c, freeEnds(c)[1]);
+    expect(pairs(loop({ x: 200, y: 0 }, { x: 0, y: 0 }))).toBe(true);
+    expect(pairs(loop({ x: 200, y: 100 }, { x: 150, y: 100 }))).toBe(false);
   });
   it('is given up by undo and by changing tool', () => {
     const { app } = make();
