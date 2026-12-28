@@ -61,9 +61,9 @@ button svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentC
 #saved.bad { color: #b3261e; font-weight: 700; }
 #bottom { flex-wrap: wrap; }
 #tools, #options, .group { display: flex; align-items: center; gap: 8px; }
-#options { flex: 1 1 100%; min-width: 0; min-height: 52px; justify-content: space-between; }
+#options { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; min-height: 52px; justify-content: space-between; } /* wraps only as a last resort: the drawing moves when it does */
 #options button { padding: 0 11px; }
-#options button svg { width: 18px; height: 18px; }
+#options .for-adjust button { padding: 0 9px; }
 #app:not([data-tool='adjust']) .for-adjust, #app:not([data-tool='move']) .for-move, #app:not([data-tool='draw']) .for-draw, #app[data-tool='adjust'] .for-pen, #app[data-tool='move'] .for-pen { display: none; }
 #app[data-tool='line'] #options { justify-content: flex-end; }
 /* On a wide screen everything fits on one row, leaving more height for the drawing. */
@@ -179,9 +179,8 @@ button.main { background: var(--accent); border-color: var(--accent); color: #ff
 
 @media (max-width: 760px) {
   button { padding: 0 9px; font-size: 14px; }
-  #top button svg, #options button svg { display: none; }
+  #top button svg { display: none; }
   #saved { font-size: 12px; }
-  #options { flex-wrap: wrap; }
 }
 
 #page { fill: #fff; }

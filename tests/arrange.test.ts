@@ -103,11 +103,102 @@ describe('mirror and join', () => {
   });
 });
 
+describe('cloning', () => {
+  const at = (app: App, i: number) => app.state.drawing.curves[i].nodes[0].p;
+  it('repeats the step the last clone was moved by', () => {
+    const app = halfHull();
+    app.clone(10);
+    app.previewTransform(move({ x: 30, y: -10 })); // 40 across and 0 down in all
+    app.finish();
+    app.clone(10);
+    app.clone(10);
+    const { x, y } = at(app, 0);
+    [1, 2, 3].forEach((n) => near(at(app, n), { x: x + 40 * n, y }));
+    app.undo();
+    app.undo();
+    expect(app.state.drawing.curves).toHaveLength(2);
+    app.clone(10); // undo hasn't forgotten the step
+    near(at(app, 2), { x: x + 80, y });
+  });
+  it('repeats turns and resizes too, making a fan', () => {
+    const app = halfHull();
+    const hub = { x: 500, y: 900 };
+    app.clone(0);
+    app.previewTransform(rotate(15, hub));
+    app.finish();
+    app.previewTransform(resize(0.9, hub));
+    app.finish();
+    app.clone(0);
+    app.clone(0);
+    const start = at(app, 0);
+    near(at(app, 3), apply(resize(0.9 ** 3, hub), apply(rotate(45, hub), start)));
+  });
+  it('starts afresh with a different line, and works from Adjust', () => {
+    const app = halfHull();
+    app.clone(10);
+    app.previewTransform(move({ x: 200, y: 0 }));
+    app.finish();
+    app.setTool('adjust');
+    app.select('curve-1', null);
+    app.clone(10);
+    expect(app.tool).toBe('move');
+    near(at(app, 2), { x: at(app, 0).x + 10, y: at(app, 0).y + 10 });
+    expect(app.state.drawing.curves.map((c) => c.name)).toEqual(['Curve 1', 'Curve 1 copy', 'Curve 1 copy 2']);
+  });
+  it('forgets the step when the clone is deleted or joined', () => {
+    const app = halfHull();
+    app.clone(10);
+    app.previewTransform(move({ x: 200, y: 0 }));
+    app.finish();
+    app.deletePicked();
+    app.addLine({ x: 0, y: 0 }, { x: 50, y: 0 }, 1); // takes the deleted clone's number
+    expect(app.curveId).toBe('curve-2');
+    expect(app.repeats).toBe(false);
+    app.clone(10);
+    near(at(app, 2), { x: at(app, 1).x + 10, y: at(app, 1).y + 10 });
+    app.pick(['curve-3', 'curve-2']);
+    app.join(1);
+    expect(app.repeats).toBe(false);
+  });
+  it('forgets the step when the clone is moved along with other lines', () => {
+    const app = halfHull();
+    app.clone(10);
+    app.pickAll();
+    app.previewTransform(move({ x: 30, y: 0 }));
+    app.finish();
+    app.pick(['curve-2']);
+    expect(app.repeats).toBe(false);
+  });
+  it('the grid cannot drop one end of a line onto the other', () => {
+    for (const on of [false, true]) {
+      const app = new App(() => {});
+      app.setSymmetry({ on });
+      app.setGrid({ size: 50, snap: true });
+      app.addLine({ x: 800, y: 100 }, { x: 850, y: 100 }, 1);
+      app.setTool('adjust');
+      const i = app.curve!.nodes.findIndex((n) => n.p.x > 801);
+      app.select(app.curveId, i);
+      app.previewNodeMove(i, { x: -40, y: 0 }, 1);
+      app.finish();
+      near(app.curve!.nodes[i].p, { x: 810, y: 100 });
+    }
+  });
+  it('steps several lines together', () => {
+    const app = halfHull();
+    app.addLine({ x: 0, y: 0 }, { x: 50, y: 0 }, 1);
+    app.pickAll();
+    app.clone(10);
+    app.clone(10);
+    expect(app.state.drawing.curves).toHaveLength(6);
+    near(at(app, 4), { x: at(app, 0).x + 20, y: at(app, 0).y + 20 });
+  });
+});
+
 describe('picking', () => {
   it('never picks or keeps hidden or locked lines', () => {
     const app = halfHull();
-    app.duplicate(20);
-    app.duplicate(20);
+    app.clone(20);
+    app.clone(20);
     app.changeCurve('curve-1', { locked: true });
     app.changeCurve('curve-2', { visible: false });
     app.pick([]);
@@ -143,7 +234,7 @@ describe('picking', () => {
   });
   it('reorders one place at a time and stops at the ends', () => {
     const app = halfHull();
-    app.duplicate(5);
+    app.clone(5);
     const ids = () => app.state.drawing.curves.map((c) => c.id);
     app.reorder('curve-1', 1);
     expect(ids()).toEqual(['curve-2', 'curve-1']);
@@ -239,7 +330,7 @@ it('returns to the start after 20 varied stage 3 edits', () => {
   const drag = (m: Parameters<App['previewTransform']>[0]) => () => (app.previewTransform(m), app.finish());
   const edits = [
     drag(move({ x: 5, y: 5 })), drag(rotate(20, { x: 0, y: 0 })), drag(resize(1.5, { x: 0, y: 0 })), () => app.flip('x'),
-    () => app.duplicate(9), () => app.mirrorCopy('left'), () => app.pickAll(), drag(move({ x: 1, y: 0 })),
+    () => app.clone(9), () => app.mirrorCopy('left'), () => app.pickAll(), drag(move({ x: 1, y: 0 })),
     () => app.changeCurve('curve-1', { name: 'Hull' }), () => app.changeCurve('curve-1', { visible: false }),
     () => app.changeCurve('curve-2', { locked: true }), () => app.reorder('curve-1', 1), () => app.setGrid({ show: true }),
     () => app.setGrid({ size: 20 }), () => app.setPage(900, 900), () => app.setReference(photo),

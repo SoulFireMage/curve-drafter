@@ -46,6 +46,48 @@ test('lines move, resize and turn, one undo step each', async () => {
   expect(await shape()).toBe(original);
 });
 
+test('Clone from Adjust, place it, and Clone again repeats the step', async ({}, info) => {
+  await penDrag([[mid[0] - 150, mid[1]], [mid[0] - 120, mid[1] - 50], [mid[0] - 90, mid[1]]]);
+  await tool('Adjust');
+  await everyToolReachable();
+  await tool('Clone');
+  await expect(curves()).toHaveCount(2);
+  const [a, b] = [await box(0), await box(1)];
+  const from: P = [b.x + b.width / 2, b.y + b.height / 2];
+  // Undo the small starting offset downwards, and step across.
+  await penDrag([from, [from[0] + 6, from[1]], [from[0] + 56, from[1] - (b.y - a.y)]]);
+  const step = (await box(1)).x - a.x;
+  expect(step).toBeGreaterThan(50);
+  await tool('Clone');
+  await tool('Clone');
+  await expect(curves()).toHaveCount(4);
+  const last = await box(3);
+  expect(last.x - a.x).toBeCloseTo(step * 3, 0);
+  expect(last.y).toBeCloseTo(a.y, 0);
+  await page.screenshot({ path: info.outputPath('clone.png') });
+});
+
+// Verdana, or DejaVu Sans on Linux, is much wider than most fonts, so whatever font a tablet uses should fit too.
+for (const font of ['', 'Verdana, "DejaVu Sans"']) {
+  test(`every tool fits a narrower screen${font && ' and a wide font'}`, async () => {
+    await penDrag([[mid[0] - 100, mid[1]], [mid[0], mid[1] - 60], [mid[0] + 100, mid[1]]]);
+    if (font) await page.addStyleTag({ content: `* { font-family: ${font} !important; }` });
+    const { width, height } = page.viewportSize()!;
+    const barHeight = async () => (await page.locator('#bottom').boundingBox())!.height;
+    for (const w of [width, width - 32]) {
+      await page.setViewportSize({ width: w, height });
+      await settle();
+      const steady = await barHeight();
+      for (const name of ['Draw', 'Line', 'Adjust', 'Move']) {
+        await tool(name);
+        await everyToolReachable();
+        // Changing tool must not change the bar's height, or the drawing would jump.
+        if (w === width) expect(await barHeight()).toBe(steady);
+      }
+    }
+  });
+}
+
 test('half a hull is mirrored and joined into one closed outline', async () => {
   await penDrag(arch());
   await tool('Move');

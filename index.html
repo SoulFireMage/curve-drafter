@@ -93,11 +93,12 @@
           <button type="button" data-tool="line"><svg viewBox="0 0 24 24"><path d="M5 19 19 5" /></svg>Line</button>
           <button type="button" data-tool="adjust"><svg viewBox="0 0 24 24"><path d="M5 18C8 6 16 6 19 18" /><circle cx="5" cy="19" r="2" /><circle cx="19" cy="19" r="2" /></svg>Adjust</button>
           <button type="button" data-tool="move"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3" /></svg>Move</button>
+          <button type="button" id="clone-line" class="for-adjust">Clone</button>
         </div>
         <div id="options">
           <div class="group for-adjust pair">
-            <button type="button" id="round"><svg viewBox="0 0 24 24"><path d="M4 19C7 3 17 3 20 19" /></svg>Round</button>
-            <button type="button" id="sharp"><svg viewBox="0 0 24 24"><path d="M4 19 12 5l8 14" /></svg>Sharp</button>
+            <button type="button" id="round">Round</button>
+            <button type="button" id="sharp">Sharp</button>
           </div>
           <div class="group for-adjust">
             <button type="button" id="delete-node">Delete node</button>
@@ -106,7 +107,7 @@
           </div>
           <div class="group for-move">
             <button type="button" id="pick-all">Pick all</button>
-            <button type="button" id="duplicate">Duplicate</button>
+            <button type="button" id="clone">Clone</button>
             <button type="button" id="mirror">Mirror</button>
             <button type="button" id="join">Join</button>
             <button type="button" id="delete-picked">Delete</button>
