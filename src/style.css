@@ -59,6 +59,7 @@ button[aria-pressed='true'] { background: var(--accent); border-color: var(--acc
 button svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 #saved { position: absolute; left: 10px; top: 8px; font-size: 13px; color: #5a6274; pointer-events: none; }
 #saved.bad { color: #b3261e; font-weight: 700; }
+#update { position: absolute; right: 10px; top: 8px; border-color: var(--accent); color: var(--accent); }
 #bottom { flex-wrap: wrap; }
 #tools, #options, .group { display: flex; align-items: center; gap: 8px; }
 #options { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; min-height: 52px; justify-content: space-between; } /* wraps only as a last resort: the drawing moves when it does */
