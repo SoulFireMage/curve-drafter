@@ -8,8 +8,9 @@ const workers = (): ServiceWorkerContainer | null => (import.meta.env.PROD && 's
 // The main site and other apps share this domain, and may have workers of their own.
 const here = (path: string): string => new URL(path, location.href).href;
 const ours = (r: ServiceWorkerRegistration | undefined) => (r?.scope === here('./') ? r : undefined);
-/** This page is running from the offline copy, so there can be an older version to replace. */
-const fromCopy = (): boolean => navigator.serviceWorker.controller?.scriptURL === here('./sw.js');
+const WORKER = './sw.mjs';
+/** This page is running from the offline copy, so there can be an older version to replace. The worker was first at sw.js. */
+const fromCopy = (): boolean => [WORKER, './sw.js'].some((w) => navigator.serviceWorker.controller?.scriptURL === here(w));
 
 /** Switch to a version that is ready and waiting. The caller then reloads the page. */
 async function take(waiting: ServiceWorker): Promise<void> {
@@ -88,17 +89,27 @@ export function keepOffline(saving: () => Saving, finish: () => void, tell: (tex
     location.reload();
   });
 
-  container
-    .register('./sw.js')
-    .then((r) => {
+  const use = (r: ServiceWorkerRegistration | undefined): void => {
+    if (r && r !== registration) {
       registration = r;
       const watch = (): void => r.installing?.addEventListener('statechange', check);
       r.addEventListener('updatefound', watch);
       watch(); // Chrome may have started on one before this page was ready
       r.waiting?.addEventListener('statechange', check);
-      check();
-      // An installed app can stay open for days, so look again whenever it comes back into view.
-      document.addEventListener('visibilitychange', () => !document.hidden && void r.update().catch(() => {}));
-    })
-    .catch(() => {}); // no offline copy, but everything else works
+    }
+    check();
+  };
+  const connect = async (): Promise<void> => {
+    try {
+      use(await container.register(WORKER));
+    } catch {
+      use(ours(await container.getRegistration())); // no connection, but there may be a copy from before
+    }
+  };
+  const quietly = (): void => {}; // without an offline copy, everything else still works
+  void connect().catch(quietly);
+  // An installed app can stay open for days, so look again whenever it comes back into view.
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) void connect().then(() => registration?.update()).catch(quietly);
+  });
 }

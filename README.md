@@ -39,7 +39,7 @@ Every threshold (drag distance, grab radius, hook length, corner sharpness, fit 
 - `app`, `history`: state and undo. `project`: the file format. `export`: export sizes and SVG.
 - `input`: pen, touch and mouse. `render`: the drawing on screen. `raster`: PNG and JPEG.
 - `storage`, `autosave`: IndexedDB. `pictures`: reference pictures.
-- `offline`, `worker.js`: the offline copy and updates. The build writes `sw.js` with a fingerprint of every file, so a half-published version is never used.
+- `offline`, `worker.js`: the offline copy and updates. The build writes `sw.mjs` with a fingerprint of every file, so a half-published version is never used.
 - `frame`: the Move tool's frame. `panels`: File and Export. `side`: Lines and Page. `slider`: pen-friendly sliders. `main`: wiring.
 
 No runtime dependencies. Paper.js, bezier-js and fit-curve were considered; the fitting needed here is one short file, and it needed its own corner detection and hook trimming, so a library would have added more than it saved.
