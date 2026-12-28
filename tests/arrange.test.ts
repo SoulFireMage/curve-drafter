@@ -160,6 +160,29 @@ describe('cloning', () => {
     app.join(1);
     expect(app.repeats).toBe(false);
   });
+  it('forgets the step when the clone is moved along with other lines', () => {
+    const app = halfHull();
+    app.clone(10);
+    app.pickAll();
+    app.previewTransform(move({ x: 30, y: 0 }));
+    app.finish();
+    app.pick(['curve-2']);
+    expect(app.repeats).toBe(false);
+  });
+  it('the grid cannot drop one end of a line onto the other', () => {
+    for (const on of [false, true]) {
+      const app = new App(() => {});
+      app.setSymmetry({ on });
+      app.setGrid({ size: 50, snap: true });
+      app.addLine({ x: 800, y: 100 }, { x: 850, y: 100 }, 1);
+      app.setTool('adjust');
+      const i = app.curve!.nodes.findIndex((n) => n.p.x > 801);
+      app.select(app.curveId, i);
+      app.previewNodeMove(i, { x: -40, y: 0 }, 1);
+      app.finish();
+      near(app.curve!.nodes[i].p, { x: 810, y: 100 });
+    }
+  });
   it('steps several lines together', () => {
     const app = halfHull();
     app.addLine({ x: 0, y: 0 }, { x: 50, y: 0 }, 1);

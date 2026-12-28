@@ -32,7 +32,7 @@ import {
   transformReference,
 } from './model';
 import { trimHooks } from './stroke';
-import { type Vec, add, sub } from './vec';
+import { type Vec, add, dist, sub } from './vec';
 import type { Box } from './view';
 
 export type Tool = 'draw' | 'line' | 'adjust' | 'move';
@@ -369,7 +369,11 @@ export class App {
     const to = add(p, by);
     let meets = curve.mirror && isOpenEnd(curve, i) ? this.ontoAxis(curve.mirror, to, px) : null;
     if (meets && !wasThere && collapses(curve, i, to, meets, AXIS_SNAP_PX * px)) meets = null;
-    const seen = sub(meets || snapTo(grid, to), p);
+    let target = meets || snapTo(grid, to);
+    // The grid must not drop one end of a simple line onto the other, leaving a dot.
+    const end = curve.nodes[1 - i]?.p;
+    if (curve.nodes.length === 2 && dist(target, via ? apply(via, end) : end) < 1e-6) target = to;
+    const seen = sub(target, p);
     const step = via ? turned(via, seen) : seen;
     if (step.x === 0 && step.y === 0) this.cancel();
     else this.previewEdit(i, (c) => landOnAxis(settle(moveNode(c, i, step), i), i, AXIS_SNAP_PX * px, wasThere));
@@ -537,7 +541,8 @@ export class App {
   }
   /** Moving fresh clones changes the step that the next one repeats. */
   private stepAfter({ cloned, picked }: State, m: Matrix): State['cloned'] {
-    return cloned && sameIds(cloned.ids, picked) ? { ...cloned, step: compose(cloned.step, m) } : cloned;
+    if (!cloned || sameIds(cloned.ids, picked)) return cloned && { ...cloned, step: compose(cloned.step, m) };
+    return cloned.ids.some((id) => picked.includes(id)) ? null : cloned; // moved with other lines, or only in part
   }
   /** Copies go on top. `both` keeps the originals picked too, ready to be moved or joined together. */
   private copyPicked(m: Matrix, both: boolean): void {
