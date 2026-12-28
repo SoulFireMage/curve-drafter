@@ -1,8 +1,8 @@
 // Application state and the actions on it. No DOM in here.
-import { type Matrix, boxAround, centre, corners, flipAcross, move } from './affine';
+import { type Axis, type Matrix, apply, turned, boxAround, centre, corners, flipAcross, footOn, move, reflection } from './affine';
 import { distToCubic } from './bezier';
-import { DEFAULT_DETAIL, PAGE_HEIGHT, PAGE_WIDTH, STROKE_COLOUR, STROKE_WIDTH } from './constants';
-import { addNode, closeCurve, deleteNode, joinCurves, openCurve, setNodeType, settle } from './edit';
+import { AXIS_SNAP_PX, DEFAULT_DETAIL, PAGE_HEIGHT, PAGE_WIDTH, STROKE_COLOUR, STROKE_WIDTH, WIDTHS } from './constants';
+import { addNode, closeCurve, deleteNode, hasFreeEnd, joinCurves, landOnAxis, liesOn, linked, openCurve, outlines, setNodeType, settle } from './edit';
 import { fitStroke } from './fit';
 import { History } from './history';
 import {
@@ -12,12 +12,18 @@ import {
   type Grid,
   type HandleSide,
   NO_GRID,
+  NO_SYMMETRY,
   type NodeType,
   REFERENCE,
   type Reference,
+  type Symmetry,
+  centreLine,
   curveBox,
+  isAxisEnd,
+  isOpenEnd,
   moveHandle,
   moveNode,
+  onAxis,
   referenceCorners,
   replaceCurve,
   segments,
@@ -48,21 +54,32 @@ export interface State {
   /**
    * Set while the selected curve is newly drawn: until it is reshaped or deselected, Detail refits it from the
    * original stroke, and Width and Colour apply to it. A straight line has no stroke to refit.
+   * `loose` once the pen's width has been set for finer work: Width then no longer applies to it.
    */
-  readonly fresh: { readonly points: readonly Vec[] | null; readonly px: number; readonly detail: number } | null;
+  readonly fresh: { readonly points: readonly Vec[] | null; readonly px: number; readonly detail: number; readonly loose?: boolean } | null;
   /** For new lines. Kept here so that undoing a style change also puts the toolbar back. */
   readonly style: Style;
+  /** Auto-thin: the zoom at which `style` is the true width. Zoomed in further, the pen thins to match. Null when off. */
+  readonly thinFrom: number | null;
 }
 
 let docs = 0;
 const blank = (): State => ({
   doc: ++docs,
-  drawing: { name: 'My drawing', width: PAGE_WIDTH, height: PAGE_HEIGHT, curves: [], reference: null, grid: NO_GRID },
+  drawing: { name: 'My drawing', width: PAGE_WIDTH, height: PAGE_HEIGHT, curves: [], reference: null, grid: NO_GRID, symmetry: NO_SYMMETRY },
   picked: [],
   node: null,
   fresh: null,
   style: { stroke: STROKE_COLOUR, strokeWidth: STROKE_WIDTH },
+  thinFrom: null,
 });
+
+/** When meeting the centre line would flatten a line onto it, leave the line where it was instead. */
+const keepLinked = (c: Curve): Partial<Curve> => (c.mirror ? c : {});
+
+/** The offered width closest to the one wanted, judged by proportion. */
+const nearestWidth = (w: number): number =>
+  WIDTHS.reduce((best, x) => (Math.abs(Math.log(x / w)) < Math.abs(Math.log(best / w)) ? x : best));
 
 const editable = (c: Curve): boolean => c.visible && !c.locked;
 
@@ -142,21 +159,23 @@ export class App {
   cancel(): void {
     this.preview = null;
     this.motion = null;
-    this.changed();
+    this.syncDetail();
   }
   undo(): void {
     this.finish();
     this.history.undo();
+    this.limitPicks();
     this.syncDetail();
   }
   redo(): void {
     this.finish();
     this.history.redo();
+    this.limitPicks();
     this.syncDetail();
   }
+  /** The slider shows the detail of the line it would refit. */
   private syncDetail(): void {
-    this.limitPicks();
-    if (this.state.fresh) this.detail = this.state.fresh.detail;
+    if (this.state.fresh?.points) this.detail = this.state.fresh.detail;
     this.changed();
   }
   /** One undo step. */
@@ -178,25 +197,46 @@ export class App {
     const points = trimHooks(raw, px);
     const nodes = fitStroke(points, px, this.detail);
     if (nodes.length < 2) return;
-    this.addCurve(nodes, { points, px, detail: this.detail });
+    this.addCurve(nodes, { points, px, detail: this.detail }, px);
   }
 
-  /** Onto the grid, if snapping is on. */
-  snap(p: Vec): Vec {
-    return snapTo(this.committed.grid, p);
+  /** Onto the grid, if snapping is on, and onto the centre line when near it with symmetry on. */
+  snap(p: Vec, px: number): Vec {
+    const { grid, symmetry } = this.committed;
+    return (symmetry.on && this.ontoAxis(centreLine(this.committed), p, px)) || snapTo(grid, p);
+  }
+  /** Where a point close to the centre line meets it, stepping along it by the grid. The line itself may be off the grid. */
+  private ontoAxis(axis: Axis, p: Vec, px: number): Vec | null {
+    const foot = footOn(axis, p);
+    if (Math.hypot(foot.x - p.x, foot.y - p.y) > AXIS_SNAP_PX * px) return null;
+    return footOn(axis, snapTo(this.committed.grid, foot));
+  }
+
+  /** Both ends of a straight line. A short tick beside the centre line meets it with one end only, so it isn't lost. */
+  snapLine(a: Vec, b: Vec, px: number): [Vec, Vec] {
+    const [from, to] = [this.snap(a, px), this.snap(b, px)];
+    const { grid, symmetry } = this.committed;
+    const axis = centreLine(this.committed);
+    if (!symmetry.on || !onAxis(axis, from) || !onAxis(axis, to)) return [from, to];
+    if (Math.hypot(to.x - from.x, to.y - from.y) > Math.hypot(b.x - a.x, b.y - a.y) / 2) return [from, to];
+    const off = (p: Vec) => Math.hypot(footOn(axis, p).x - p.x, footOn(axis, p).y - p.y);
+    return off(a) <= off(b) ? [from, snapTo(grid, b)] : [snapTo(grid, a), to];
   }
 
   /** A straight line, ready to have nodes added and be pulled into shape. */
   addLine(a: Vec, b: Vec, px: number): void {
     this.finish();
-    const [from, to] = [this.snap(a), this.snap(b)];
+    const [from, to] = this.snapLine(a, b, px);
     if (from.x === to.x && from.y === to.y) return;
     const end = (p: Vec): CurveNode => ({ p, hIn: p, hOut: p, type: 'vector' });
-    this.addCurve([end(from), end(to)], { points: null, px, detail: this.detail });
+    this.addCurve([end(from), end(to)], { points: null, px, detail: this.detail }, px);
   }
 
-  private addCurve(nodes: readonly CurveNode[], fresh: State['fresh']): void {
+  private addCurve(nodes: readonly CurveNode[], fresh: State['fresh'], px: number): void {
     const { drawing } = this.state;
+    const axis = centreLine(drawing);
+    // A line lying along the centre line is its own reflection. Its handles count: an arc can start and end there.
+    const link = (c: Curve): Curve => (liesOn(axis, c) ? c : linked(c, axis, AXIS_SNAP_PX * px));
     const [n] = this.freeNumbers(1);
     const curve: Curve = {
       id: `curve-${n}`,
@@ -204,11 +244,13 @@ export class App {
       curveType: 'bezier',
       nodes,
       closed: false,
-      ...this.style,
+      ...this.penStyle(1 / px),
       visible: true,
       locked: false,
+      mirror: null,
     };
-    const curves = [...drawing.curves, nodes.length === 2 ? settle(curve, 0) : curve];
+    const whole = nodes.length === 2 ? settle(curve, 0) : curve;
+    const curves = [...drawing.curves, drawing.symmetry.on ? link(whole) : whole];
     this.commitDrawing({ curves }, { picked: [curve.id], node: null, fresh });
   }
 
@@ -229,7 +271,7 @@ export class App {
       const nodes = fitStroke(fresh.points, fresh.px, detail);
       this.preview = {
         ...this.state,
-        drawing: replaceCurve(drawing, { ...curve, nodes }),
+        drawing: replaceCurve(drawing, curve.mirror ? { ...linked({ ...curve, nodes }, curve.mirror, AXIS_SNAP_PX * fresh.px), mirror: curve.mirror } : { ...curve, nodes }),
         node: null,
         fresh: { ...fresh, detail },
       };
@@ -275,7 +317,7 @@ export class App {
 
   /** Nearest visible, unlocked curve within `reach` document units. */
   curveNear(p: Vec, reach: number): string | null {
-    // Anywhere on a thick line counts. Where lines overlap, the one whose middle is nearest wins.
+    // Anywhere on a thick line counts. Where lines overlap, the one whose middle is nearest wins, then the one on top.
     let best = { gap: reach, d: Infinity };
     let id: string | null = null;
     for (const c of this.state.drawing.curves) {
@@ -283,12 +325,14 @@ export class App {
       const far = Math.max(reach, c.strokeWidth / 2);
       const b = curveBox(c);
       if (p.x < b.x0 - far || p.x > b.x1 + far || p.y < b.y0 - far || p.y > b.y1 + far) continue;
-      for (const s of segments(c)) {
-        const d = distToCubic(p, s);
-        const gap = d <= c.strokeWidth / 2 ? 0 : d;
-        if (gap < best.gap || (gap === best.gap && d < best.d)) {
-          best = { gap, d };
-          id = c.id;
+      for (const q of c.mirror ? [p, apply(reflection(c.mirror), p)] : [p]) {
+        for (const s of segments(c)) {
+          const d = distToCubic(q, s);
+          const gap = d <= c.strokeWidth / 2 ? 0 : d;
+          if (gap < best.gap || (gap === best.gap && d <= best.d)) {
+            best = { gap, d };
+            id = c.id;
+          }
         }
       }
     }
@@ -298,13 +342,19 @@ export class App {
   // Reshaping one line -------------------------------------------------------------------------------
 
   /** Drags always work from the committed curve, so rounding never builds up along the way. */
-  previewNodeMove(i: number, by: Vec): void {
+  /** `via` is set when the pen is on the reflection: `by` is then how far that moved, and it is what snaps to the grid. */
+  previewNodeMove(i: number, by: Vec, px = 0, via: Matrix | null = null): void {
     const { grid } = this.committed;
-    const p = this.history.present.drawing.curves.find((c) => c.id === this.curveId)?.nodes[i].p;
-    if (!p) return;
-    const step = grid.snap ? sub(snapTo(grid, add(p, by)), p) : by;
+    const curve = this.history.present.drawing.curves.find((c) => c.id === this.curveId);
+    if (!curve) return;
+    const p = via ? apply(via, curve.nodes[i].p) : curve.nodes[i].p;
+    const wasThere = isAxisEnd(curve, i);
+    const to = add(p, by);
+    const meets = curve.mirror && isOpenEnd(curve, i) && this.ontoAxis(curve.mirror, to, px);
+    const seen = sub(meets || snapTo(grid, to), p);
+    const step = via ? turned(via, seen) : seen;
     if (step.x === 0 && step.y === 0) this.cancel();
-    else this.previewEdit(i, (c) => settle(moveNode(c, i, step), i));
+    else this.previewEdit(i, (c) => landOnAxis(settle(moveNode(c, i, step), i), i, AXIS_SNAP_PX * px, wasThere));
   }
   previewHandleMove(i: number, side: HandleSide, by: Vec): void {
     this.previewEdit(i, (c) => moveHandle(c, i, side, add(c.nodes[i][side], by)));
@@ -319,8 +369,12 @@ export class App {
   }
 
   addNodeAt(p: Vec): void {
-    if (!this.curve) return;
-    const { curve, node } = addNode(this.curve, p);
+    const c = this.curve;
+    if (!c) return;
+    // On a symmetrical line, the pen may be on either side.
+    const q = c.mirror ? apply(reflection(c.mirror), p) : p;
+    const near = (v: Vec) => Math.min(...segments(c).map((s) => distToCubic(v, s)));
+    const { curve, node } = addNode(c, near(q) < near(p) ? q : p);
     this.commitCurve(curve, node);
   }
   setNodeType(type: NodeType): void {
@@ -329,7 +383,7 @@ export class App {
   }
   deleteNode(): void {
     const { curve, state } = this;
-    if (!curve || state.node === null) return;
+    if (!curve || state.node === null || isAxisEnd(curve, state.node)) return;
     const left = deleteNode(curve, state.node);
     if (left) this.commitCurve(left, null);
     else this.deletePicked();
@@ -352,15 +406,34 @@ export class App {
   private get styling(): Curve[] {
     return this.tool === 'adjust' || this.tool === 'move' ? this.pickedCurves : [];
   }
-  get shownStyle(): Style {
-    return this.styling[0] ?? this.style;
+  shownStyle(zoom: number): Style {
+    return this.styling[0] ?? this.penStyle(zoom);
   }
-  setStyle(change: Partial<Style>): void {
+  /** What the pen draws with at this zoom. */
+  penStyle(zoom: number): Style {
+    const { style, thinFrom } = this.state;
+    return thinFrom === null ? style : { ...style, strokeWidth: nearestWidth((style.strokeWidth * thinFrom) / zoom) };
+  }
+  /** Auto-thin keeps the pen the same thickness on screen as you zoom. Lines already drawn never change. */
+  setThin(on: boolean, zoom: number): void {
+    this.finish();
+    this.history.replace({ ...this.state, style: this.penStyle(zoom), thinFrom: on ? zoom : null });
+    this.changed();
+  }
+  setStyle(change: Partial<Style>, zoom = 1): void {
     this.finish();
     const { state } = this;
     const chosen = this.styling;
+    const pen = this.penStyle(zoom);
+    // Choosing a width says what it should be at this zoom.
+    const rescale = !chosen.length && change.strokeWidth !== undefined && state.thinFrom !== null;
     const style = chosen.length ? state.style : { ...state.style, ...change };
-    const targets = new Set(chosen.length ? chosen : state.fresh && this.curve ? [this.curve] : []);
+    const thinFrom = rescale ? zoom : state.thinFrom;
+    // The newest line follows, unless zooming has since changed the pen: then the new width isn't meant for it.
+    const newest = state.fresh && this.curve;
+    const follows = newest && (change.strokeWidth === undefined || (!state.fresh.loose && newest.strokeWidth === pen.strokeWidth));
+    const fresh = newest && !follows ? { ...state.fresh, loose: true } : state.fresh;
+    const targets = new Set(chosen.length ? chosen : follows ? [newest] : []);
     let any = false;
     const curves = state.drawing.curves.map((c) => {
       const next = { ...c, ...change };
@@ -368,8 +441,8 @@ export class App {
       any = true;
       return next;
     });
-    if (any) this.commit({ style, drawing: { ...state.drawing, curves } });
-    else this.history.replace({ ...state, style });
+    if (any) this.commit({ style, thinFrom, drawing: { ...state.drawing, curves } });
+    else this.history.replace({ ...state, style, thinFrom, fresh });
     this.changed();
   }
 
@@ -437,9 +510,13 @@ export class App {
     this.commitDrawing({ curves: [...drawing.curves, ...copies] }, { picked: both ? [...picked, ...ids] : ids, node: null, fresh: null });
   }
 
+  /** Two open lines, both ordinary or both symmetrical about the same centre line. */
   get canJoin(): boolean {
     const two = this.pickedCurves;
-    return two.length === 2 && two.every((c) => !c.closed);
+    if (two.length !== 2 || two.some((c) => c.closed)) return false;
+    if (!two.every(hasFreeEnd)) return false; // both ends already meet the other side
+    const [a, b] = two.map((c) => c.mirror);
+    return a && b ? b.every((p) => onAxis(a, p)) : !a && !b;
   }
   join(reach: number): void {
     this.finish();
@@ -448,6 +525,33 @@ export class App {
     const joined = joinCurves(a, b, reach);
     const curves = this.state.drawing.curves.filter((c) => c !== b).map((c) => (c === a ? joined : c));
     this.commitDrawing({ curves }, { picked: [a.id], node: null, fresh: null });
+  }
+  /** Give picked lines a linked reflection in the centre line. */
+  link(px: number): void {
+    this.finish();
+    const { drawing } = this.state;
+    const mirror = centreLine(drawing);
+    const ids = new Set(this.pickedCurves.filter((c) => !c.mirror).map((c) => c.id));
+    if (ids.size) this.commitDrawing({ curves: drawing.curves.map((c) => (ids.has(c.id) && !liesOn(mirror, c) ? { ...c, mirror, ...keepLinked(linked(c, mirror, AXIS_SNAP_PX * px)) } : c)) }, { node: null, fresh: null });
+  }
+  /** Turn symmetrical lines into ordinary ones, so each side can be changed by itself. */
+  unlink(): void {
+    this.finish();
+    const { drawing, picked } = this.state;
+    const ids = new Set(this.pickedCurves.filter((c) => c.mirror).map((c) => c.id));
+    if (!ids.size) return;
+    const numbers = this.freeNumbers(ids.size);
+    const added: string[] = [];
+    const curves = drawing.curves.flatMap((c) => {
+      if (!ids.has(c.id)) return [c];
+      return outlines(c).map((o, i) => {
+        if (i === 0) return o;
+        const id = `curve-${numbers.shift()}`;
+        added.push(id);
+        return { ...o, id, name: `${c.name} mirrored` };
+      });
+    });
+    this.commitDrawing({ curves }, { picked: [...picked, ...added], node: null, fresh: null });
   }
   deletePicked(): void {
     this.finish();
@@ -500,6 +604,15 @@ export class App {
   setGrid(change: Partial<Grid>): void {
     this.finish();
     this.commitDrawing({ grid: { ...this.state.drawing.grid, ...change } });
+  }
+  setSymmetry(change: Partial<Symmetry>): void {
+    this.finish();
+    this.commitDrawing({ symmetry: { ...this.state.drawing.symmetry, ...change } });
+  }
+  /** Put the centre line through the middle of the picked lines. */
+  centreOnPicked(): void {
+    const box = this.pickedBox;
+    if (box) this.setSymmetry({ on: true, at: centre(box)[this.state.drawing.symmetry.axis] });
   }
   setPage(width: number, height: number): void {
     this.finish();

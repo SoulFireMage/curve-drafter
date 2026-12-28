@@ -1,8 +1,7 @@
 import type { App } from './app';
-import { boxAround } from './affine';
-import { isOpenEnd } from './edit';
+import { apply, boxAround, reflection } from './affine';
 import { frameOf } from './frame';
-import { type Curve, liveHandles, pathData } from './model';
+import { type Curve, centreLine, fullPath, isAxisEnd, isOpenEnd, liveHandles } from './model';
 import { pictureUrl } from './pictures';
 import type { Vec } from './vec';
 import { type Size, type View, toScreen } from './view';
@@ -27,6 +26,8 @@ export class Renderer {
   private curves: SVGElement;
   private halo: SVGElement;
   private ink: SVGElement;
+  private inkMirror: SVGElement;
+  private axis: SVGElement;
   private overlay: SVGElement;
   private drawn = new Map<string, { curve: Curve; path: SVGElement }>();
   private inkData = '';
@@ -40,25 +41,39 @@ export class Renderer {
     this.gridPage = el('rect', { id: 'grid-page', fill: 'url(#grid)' }, this.world);
     this.halo = el('path', { id: 'halo' }, this.world);
     this.curves = el('g', { id: 'curves' }, this.world);
+    this.axis = el('line', { id: 'axis' }, this.world);
     this.ink = el('path', { id: 'ink' }, this.world);
+    this.inkMirror = el('path', { id: 'ink-mirror' }, this.world);
     this.overlay = el('g', { id: 'overlay' }, svg);
     this.band = el('rect', { id: 'band', display: 'none' }, svg);
   }
 
   /** Live pen line. */
-  startInk(): void {
+  startInk(zoom: number): void {
     this.inkData = '';
-    this.ink.setAttribute('d', '');
-    this.ink.setAttribute('stroke', this.app.style.stroke);
-    this.ink.setAttribute('stroke-width', String(this.app.style.strokeWidth));
+    this.showInk('');
+    const { stroke, strokeWidth } = this.app.penStyle(zoom);
+    for (const e of [this.ink, this.inkMirror]) {
+      e.setAttribute('stroke', stroke);
+      e.setAttribute('stroke-width', String(strokeWidth));
+    }
+    const { drawing } = this.app.state;
+    this.mirroring = drawing.symmetry.on;
+    const m = reflection(centreLine(drawing));
+    this.inkMirror.setAttribute('transform', `matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f})`);
+  }
+  private mirroring = false;
+  private showInk(d: string): void {
+    this.ink.setAttribute('d', d);
+    this.inkMirror.setAttribute('d', this.mirroring ? d : '');
   }
   /** Live straight line. */
   setLine(a: Vec, b: Vec): void {
-    this.ink.setAttribute('d', `M${a.x} ${a.y}L${b.x} ${b.y}`);
+    this.showInk(`M${a.x} ${a.y}L${b.x} ${b.y}`);
   }
   addInk(points: readonly Vec[]): void {
     for (const p of points) this.inkData += `${this.inkData ? 'L' : 'M'}${p.x.toFixed(2)} ${p.y.toFixed(2)}`;
-    this.ink.setAttribute('d', this.inkData);
+    this.showInk(this.inkData);
   }
 
   /** The box being dragged out to pick lines. */
@@ -82,6 +97,14 @@ export class Renderer {
       set(this.picture, { x: -r.width / 2, y: -r.height / 2, width: r.width, height: r.height, opacity: r.opacity });
       this.picture.setAttribute('transform', `translate(${r.x} ${r.y}) rotate(${r.angle})`);
     }
+    const { symmetry } = this.app.state.drawing;
+    this.axis.setAttribute('display', symmetry.on ? 'inline' : 'none');
+    if (symmetry.on) {
+      const [{ x, y }] = centreLine(this.app.state.drawing);
+      const far = 1e5;
+      set(this.axis, symmetry.axis === 'x' ? { x1: x, x2: x, y1: -far, y2: far } : { x1: -far, x2: far, y1: y, y2: y });
+      set(this.axis, { 'stroke-width': 1.5 / view.scale, 'stroke-dasharray': `${12 / view.scale} ${6 / view.scale}` });
+    }
     this.gridPage.setAttribute('display', grid.show ? 'inline' : 'none');
     if (!grid.show) return;
     // When zoomed far out, show only every second, fourth... line rather than a grey blur.
@@ -102,7 +125,7 @@ export class Renderer {
       const old = this.drawn.get(c.id);
       if (old?.curve === c) continue;
       const path = old?.path ?? el('path', {}, this.curves);
-      path.setAttribute('d', pathData(c));
+      path.setAttribute('d', fullPath(c));
       path.setAttribute('display', c.visible ? 'inline' : 'none');
       path.setAttribute('stroke', c.stroke);
       path.setAttribute('stroke-width', String(c.strokeWidth));
@@ -121,7 +144,7 @@ export class Renderer {
 
     this.overlay.replaceChildren();
     const picked = this.app.pickedCurves;
-    this.halo.setAttribute('d', picked.map(pathData).join(''));
+    this.halo.setAttribute('d', picked.map(fullPath).join(''));
     if (picked.length) this.halo.setAttribute('stroke-width', String(Math.max(...picked.map((p) => p.strokeWidth)) + 8 / view.scale));
     if (this.app.tool === 'move') {
       this.renderFrame(view, size);
@@ -131,24 +154,29 @@ export class Renderer {
     if (!c) return;
     const adjusting = this.app.tool === 'adjust';
     this.overlay.setAttribute('class', adjusting ? '' : 'faint');
-    if (adjusting && node !== null) {
-      const n = c.nodes[node];
-      const p = toScreen(view, n.p);
-      for (const side of liveHandles(c, node)) {
-        const h = toScreen(view, n[side]);
-        el('line', { x1: p.x, y1: p.y, x2: h.x, y2: h.y }, this.overlay);
-        el('circle', { class: 'handle', 'data-side': side, cx: h.x, cy: h.y, r: 7 }, this.overlay);
+    const far = c.mirror && reflection(c.mirror);
+    for (const via of far ? [far, null] : [null]) {
+      const seen = (v: Vec) => toScreen(view, via ? apply(via, v) : v);
+      if (adjusting && node !== null) {
+        const p = seen(c.nodes[node].p);
+        for (const side of liveHandles(c, node)) {
+          const h = seen(c.nodes[node][side]);
+          el('line', { x1: p.x, y1: p.y, x2: h.x, y2: h.y }, this.overlay);
+          el('circle', { class: 'handle', 'data-side': side, cx: h.x, cy: h.y, r: 7 }, this.overlay);
+        }
       }
+      c.nodes.forEach((n, i) => {
+        const meets = isAxisEnd(c, i);
+        if (via && meets) return; // one node, shared by both sides
+        const p = seen(n.p);
+        const chosen = adjusting && i === node ? ' chosen' : '';
+        if ((n.type === 'free' || n.type === 'vector') && (meets || !isOpenEnd(c, i))) {
+          el('rect', { class: `node${chosen}`, x: p.x - 6.5, y: p.y - 6.5, width: 13, height: 13 }, this.overlay);
+        } else {
+          el('circle', { class: `node${chosen}`, cx: p.x, cy: p.y, r: 7 }, this.overlay);
+        }
+      });
     }
-    c.nodes.forEach((n, i) => {
-      const p = toScreen(view, n.p);
-      const chosen = adjusting && i === node ? ' chosen' : '';
-      if ((n.type === 'free' || n.type === 'vector') && !isOpenEnd(c, i)) {
-        el('rect', { class: `node${chosen}`, x: p.x - 6.5, y: p.y - 6.5, width: 13, height: 13 }, this.overlay);
-      } else {
-        el('circle', { class: `node${chosen}`, cx: p.x, cy: p.y, r: 7 }, this.overlay);
-      }
-    });
   }
 
   private renderFrame(view: View, size: Size): void {

@@ -1,6 +1,6 @@
-import { type Matrix, apply, boxAround, corners, rotate } from './affine';
+import { type Axis, type Matrix, apply, boxAround, corners, footOn, reflection, rotate } from './affine';
 import { type Cubic, extent } from './bezier';
-import { type Vec, add, dist, mul, sub, unit } from './vec';
+import { type Vec, add, dist, dot, mul, sub, unit } from './vec';
 import type { Box } from './view';
 
 /** auto = Round (auto), aligned = Round (manual), vector = Sharp, straight sides, free = Sharp, curved sides. */
@@ -26,6 +26,11 @@ export interface Curve {
   readonly strokeWidth: number;
   readonly visible: boolean;
   readonly locked: boolean;
+  /**
+   * Set for a symmetrical line. The nodes describe one side, and the other is always their reflection in this centre
+   * line, so a change to either side is a change to both.
+   */
+  readonly mirror: Axis | null;
 }
 
 /** Stands for the reference picture among picked ids. Curves never have this id. */
@@ -53,6 +58,16 @@ export interface Grid {
 }
 export const NO_GRID: Grid = { size: 50, show: false, snap: false };
 
+/** Drawing with symmetry: while on, new lines get a linked reflection. */
+export interface Symmetry {
+  readonly on: boolean;
+  /** x: left and right sides match. y: top and bottom match. */
+  readonly axis: 'x' | 'y';
+  /** Where the centre line is. Null means the middle of the page. */
+  readonly at: number | null;
+}
+export const NO_SYMMETRY: Symmetry = { on: false, axis: 'x', at: null };
+
 export interface Drawing {
   readonly name: string;
   readonly width: number;
@@ -60,6 +75,7 @@ export interface Drawing {
   readonly curves: readonly Curve[];
   readonly reference: Reference | null;
   readonly grid: Grid;
+  readonly symmetry: Symmetry;
 }
 
 export type HandleSide = 'hIn' | 'hOut';
@@ -80,6 +96,34 @@ export function pathData(c: Curve): string {
   const segs = segments(c);
   if (!segs.length) return '';
   return `M${f(segs[0][0])}` + segs.map((s) => `C${f(s[1])} ${f(s[2])} ${f(s[3])}`).join('') + (c.closed ? 'Z' : '');
+}
+
+export function centreLine({ symmetry: { axis, at }, width, height }: Drawing): Axis {
+  if (axis === 'x') return [{ x: at ?? width / 2, y: 0 }, { x: at ?? width / 2, y: 1000 }];
+  return [{ x: 0, y: at ?? height / 2 }, { x: 1000, y: at ?? height / 2 }];
+}
+
+const mapNodes = (c: Curve, m: Matrix): CurveNode[] =>
+  c.nodes.map((n) => ({ ...n, p: apply(m, n.p), hIn: apply(m, n.hIn), hOut: apply(m, n.hOut) }));
+
+/** The other side of a symmetrical line, as a line of its own. */
+export const otherSide = (c: Curve): Curve | null => c.mirror && { ...c, mirror: null, nodes: mapNodes(c, reflection(c.mirror)) };
+
+/** Path data for everything the line shows: both sides, if it is symmetrical. */
+export function fullPath(c: Curve): string {
+  const other = otherSide(c);
+  return pathData(c) + (other ? pathData(other) : '');
+}
+
+export const isOpenEnd = (c: Curve, i: number): boolean => !c.closed && (i === 0 || i === c.nodes.length - 1);
+export const onAxis = (axis: Axis, p: Vec): boolean => dist(p, footOn(axis, p)) < 1e-3;
+/** An end where a symmetrical line meets its own reflection. It behaves like a node in the middle of a line. */
+export const isAxisEnd = (c: Curve, i: number): boolean => !!c.mirror && isOpenEnd(c, i) && onAxis(c.mirror, c.nodes[i].p);
+
+/** Take away the part of a handle that runs along the centre line, so the line flows straight across it. */
+export function squareTo(axis: Axis, p: Vec, h: Vec): Vec {
+  const along = unit(sub(axis[1], axis[0]));
+  return sub(h, mul(along, dot(sub(h, p), along)));
 }
 
 /** Which handles of a node do anything: an open curve's ends have only one. */
@@ -105,6 +149,7 @@ export function moveHandle(c: Curve, i: number, side: HandleSide, to: Vec): Curv
   const n = c.nodes[i];
   const other: HandleSide = side === 'hIn' ? 'hOut' : 'hIn';
   const type: NodeType = n.type === 'auto' ? 'aligned' : n.type === 'vector' ? 'free' : n.type;
+  if (type === 'aligned' && isAxisEnd(c, i)) to = squareTo(c.mirror!, n.p, to);
   const dir = unit(sub(n.p, to));
   const swing = type === 'aligned' && (dir.x !== 0 || dir.y !== 0) && liveHandles(c, i).includes(other);
   const opposite = swing ? add(n.p, mul(dir, dist(n.p, n[other]))) : n[other];
@@ -117,11 +162,12 @@ export const replaceCurve = (d: Drawing, c: Curve): Drawing => ({
 });
 
 const boxes = new WeakMap<Curve, Box>();
-/** Exact edges of the line's middle, ignoring its thickness. */
+/** Exact edges of the line's middle, both sides, ignoring its thickness. */
 export function curveBox(c: Curve): Box {
   let box = boxes.get(c);
   if (!box) {
-    const ends = segments(c).flatMap(([p, q, r, s]) => {
+    const other = otherSide(c);
+    const ends = [...segments(c), ...(other ? segments(other) : [])].flatMap(([p, q, r, s]) => {
       const [x0, x1] = extent(p.x, q.x, r.x, s.x);
       const [y0, y1] = extent(p.y, q.y, r.y, s.y);
       return [{ x: x0, y: y0 }, { x: x1, y: y1 }];
@@ -132,8 +178,14 @@ export function curveBox(c: Curve): Box {
   return box;
 }
 
+/** Its two points stay the same distance apart, so shrinking again and again can't bring them together. */
+function transformAxis([p, q]: Axis, m: Matrix): Axis {
+  const at = apply(m, p);
+  return [at, add(at, mul(unit(sub(apply(m, q), at)), 1000))];
+}
+
 export function transformCurve(c: Curve, m: Matrix): Curve {
-  return { ...c, nodes: c.nodes.map((n) => ({ ...n, p: apply(m, n.p), hIn: apply(m, n.hIn), hOut: apply(m, n.hOut) })) };
+  return { ...c, nodes: mapNodes(c, m), mirror: c.mirror && transformAxis(c.mirror, m) };
 }
 
 /** Corners of the reference picture, in order round it. */

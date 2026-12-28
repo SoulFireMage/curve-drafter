@@ -2,9 +2,8 @@ import './style.css';
 import { App, type Side, type Tool } from './app';
 import { autosave } from './autosave';
 import { CLOSE_MERGE_PX, COPY_OFFSET_PX, WIDTHS } from './constants';
-import { isOpenEnd } from './edit';
 import { Input } from './input';
-import { type NodeType, segments } from './model';
+import { type NodeType, curveBox, isAxisEnd, isOpenEnd } from './model';
 import { exportPanel, filePanel } from './panels';
 import { loadPicture } from './pictures';
 import { Renderer } from './render';
@@ -34,6 +33,12 @@ let fitted = true;
 let notice = '';
 let changedSinceSave = (): void => {};
 
+/** Nothing works until the last drawing is back, so nothing done early can be overwritten by it. */
+function setInert(inert: boolean): void {
+  for (const b of [...bars, ...popups, ...sides]) b.inert = inert;
+}
+setInert(true);
+
 const app = new App(() => {
   notice = '';
   redraw();
@@ -56,7 +61,8 @@ function redraw(): void {
 const isSharp = (t: NodeType): boolean => t === 'vector' || t === 'free';
 
 function showControls(): void {
-  const { state, curve, tool, shownStyle } = app;
+  const { state, curve, tool } = app;
+  const shownStyle = app.shownStyle(view.scale);
   $('#app').dataset.tool = tool;
   button('#undo').disabled = !app.canUndo;
   button('#redo').disabled = !app.canRedo;
@@ -64,12 +70,16 @@ function showControls(): void {
   for (const b of tools) b.setAttribute('aria-pressed', String(b.dataset.tool === tool));
 
   const node = curve && state.node !== null ? curve.nodes[state.node] : null;
-  const bendable = !!curve && state.node !== null && !isOpenEnd(curve, state.node);
+  const bendable = !!curve && state.node !== null && (!isOpenEnd(curve, state.node) || isAxisEnd(curve, state.node));
   button('#round').disabled = button('#sharp').disabled = !bendable;
   button('#round').setAttribute('aria-pressed', String(bendable && !isSharp(node!.type)));
   button('#sharp').setAttribute('aria-pressed', String(bendable && isSharp(node!.type)));
-  button('#delete-node').disabled = !node;
-  button('#delete-line').disabled = button('#loop').disabled = !curve;
+  const seam = !!curve && state.node !== null && isAxisEnd(curve, state.node);
+  button('#delete-node').disabled = !node || seam;
+  $<HTMLButtonElement>('#menu-delete').disabled = seam;
+  button('#delete-line').disabled = !curve;
+  // A symmetrical line that meets the centre line is already joined to its other side there.
+  button('#loop').disabled = !curve || isAxisEnd(curve, 0) || isAxisEnd(curve, curve.nodes.length - 1);
   button('#loop').textContent = curve?.closed ? 'Open loop' : 'Close loop';
   for (const b of menu.querySelectorAll<HTMLButtonElement>('[data-type]')) {
     b.disabled = !bendable;
@@ -81,6 +91,10 @@ function showControls(): void {
   button('#pick-all').disabled = !state.drawing.curves.length;
   button('#duplicate').disabled = button('#mirror').disabled = !lines;
   button('#join').disabled = !app.canJoin;
+  $<HTMLButtonElement>('[data-link]').disabled = app.pickedCurves.every((c) => c.mirror);
+  $<HTMLButtonElement>('[data-unlink]').disabled = !app.pickedCurves.some((c) => c.mirror);
+  button('#auto-thin').setAttribute('aria-pressed', String(state.thinFrom !== null));
+  button('#symmetry').setAttribute('aria-pressed', String(state.drawing.symmetry.on));
   button('#delete-picked').disabled = !state.picked.length;
 
   $('#swatch').style.background = shownStyle.stroke;
@@ -94,6 +108,7 @@ function hintText(): string {
   const { drawing, picked, node, fresh } = app.state;
   const { tool, curve, curveId } = app;
   if (tool === 'draw') {
+    if (drawing.symmetry.on && !fresh) return 'Symmetry is on. Draw one side and the other appears.';
     if (!drawing.curves.length) return 'Draw a line with the pen. Fingers move and zoom.';
     return fresh?.points ? 'Slide Detail to refit this line, or tap Adjust to move its nodes.' : '';
   }
@@ -104,7 +119,9 @@ function hintText(): string {
     return app.canJoin ? 'Drag to move, or tap Join to make these one line.' : 'Drag to move. Corners resize, and the round handle turns.';
   }
   if (!curveId) return drawing.curves.length ? 'Tap a line to show its nodes.' : 'Nothing to adjust yet. Tap Draw first.';
+  if (curve?.mirror && node === null) return 'Drag a node on either side, and the other side follows.';
   if (node === null) return 'Drag a node to move it, or tap the line to add one.';
+  if (curve && isAxisEnd(curve, node)) return 'The two sides meet here. Round flows across, and Sharp makes a point.';
   if (curve && isOpenEnd(curve, node)) return 'This is the end of the line. Drag its handle to bend it.';
   return 'Drag the orange handles to bend the line.';
 }
@@ -113,11 +130,13 @@ function hintText(): string {
 function contentBox(): Box {
   const { width, height, curves } = app.state.drawing;
   let [x0, y0, x1, y1] = [0, 0, width, height];
-  for (const p of curves.filter((c) => c.visible).flatMap(segments).flat()) {
-    x0 = Math.min(x0, p.x);
-    y0 = Math.min(y0, p.y);
-    x1 = Math.max(x1, p.x);
-    y1 = Math.max(y1, p.y);
+  for (const c of curves) {
+    if (!c.visible) continue;
+    const b = curveBox(c);
+    x0 = Math.min(x0, b.x0);
+    y0 = Math.min(y0, b.y0);
+    x1 = Math.max(x1, b.x1);
+    y1 = Math.max(y1, b.y1);
   }
   return { x0, y0, x1, y1 };
 }
@@ -186,6 +205,8 @@ onTap('#sharp', () => {
 });
 onTap('#delete-node', () => app.deleteNode());
 onTap('#delete-line', () => app.deletePicked());
+onTap('#auto-thin', () => app.setThin(app.state.thinFrom === null, view.scale));
+onTap('#symmetry', () => app.setSymmetry({ on: !app.state.drawing.symmetry.on }));
 onTap('#pick-all', () => app.pickAll());
 onTap('#duplicate', () => app.duplicate(COPY_OFFSET_PX / view.scale));
 onTap('#join', () => app.join(CLOSE_MERGE_PX / view.scale));
@@ -193,9 +214,9 @@ onTap('#delete-picked', () => app.deletePicked());
 onTap('#loop', () => app.toggleClosed(CLOSE_MERGE_PX / view.scale));
 
 const stepWidth = (by: 1 | -1): void => {
-  const now = app.shownStyle.strokeWidth;
+  const now = app.shownStyle(view.scale).strokeWidth;
   const next = by > 0 ? WIDTHS.find((w) => w > now) : [...WIDTHS].reverse().find((w) => w < now);
-  if (next) app.setStyle({ strokeWidth: next });
+  if (next) app.setStyle({ strokeWidth: next }, view.scale);
 };
 onTap('#thinner', () => stepWidth(-1));
 onTap('#thicker', () => stepWidth(1));
@@ -211,7 +232,7 @@ for (const [name, hex] of SWATCHES) {
   b.style.background = hex;
   b.addEventListener('click', () => {
     dismiss();
-    app.setStyle({ stroke: hex });
+    app.setStyle({ stroke: hex }, view.scale);
   });
   colours.append(b);
 }
@@ -231,7 +252,9 @@ mirrorMenu.addEventListener('click', (e) => {
   const b = (e.target as Element).closest('button');
   if (!b) return;
   dismiss();
-  if (b.dataset.copy) app.mirrorCopy(b.dataset.copy as Side);
+  if (b.dataset.link !== undefined) app.link(1 / view.scale);
+  else if (b.dataset.unlink !== undefined) app.unlink();
+  else if (b.dataset.copy) app.mirrorCopy(b.dataset.copy as Side);
   else app.flip(b.dataset.flip as 'x' | 'y');
 });
 
@@ -274,7 +297,6 @@ document.addEventListener('keydown', (e) => {
   else app.undo();
 });
 
-// Bring back the last drawing before the pen can touch the page, so nothing drawn early is replaced.
 const saved = $('#saved');
 changedSinceSave = await autosave(app, (text, bad = false) => {
   saved.textContent = text;
@@ -299,7 +321,7 @@ new Input(svg, app, renderer, {
   setBusy(busy) {
     app.setBusy(busy);
     // A palm on a toolbar or the node menu must not press anything while the pen is down.
-    for (const b of [...bars, ...popups, ...sides]) b.inert = busy;
+    setInert(busy);
   },
   dismiss,
   openMenu: (at) => {
@@ -307,6 +329,7 @@ new Input(svg, app, renderer, {
     popUp(menu, at);
   },
 });
+setInert(false);
 document.documentElement.dataset.ready = '';
 // Ask Chrome not to clear the drawing when storage runs low.
 void navigator.storage?.persist?.();

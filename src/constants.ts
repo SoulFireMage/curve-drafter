@@ -48,11 +48,15 @@ export const DOUBLE_TAP_MS = 350;
 export const CLOSE_MERGE_PX = 22;
 
 /** Line widths offered by the - and + buttons, in document units. */
-export const WIDTHS = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48];
+export const WIDTHS = [0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16, 24, 32, 48];
 
 export const MIN_EXPORT_SIDE = 64;
 /** Chrome's limit for one side of a picture. */
 export const MAX_EXPORT_SIDE = 16384;
+/** "Keep thin lines visible" draws every line at least this wide. */
+export const VISIBLE_LINE_PX = 2;
+/** An end this close to the centre line lands on it, when drawing with symmetry. */
+export const AXIS_SNAP_PX = 12;
 /** Keeps a big export within the tablet's memory (4 bytes a pixel). */
 export const MAX_EXPORT_PIXELS = 100_000_000;
 /** Lines thinner than this in the exported picture look faint. */

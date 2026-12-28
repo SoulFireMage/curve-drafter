@@ -1,36 +1,47 @@
 // Changes to the nodes of a curve. Pure functions: each returns a new curve.
+import { type Axis, apply, footOn, reflection } from './affine';
 import { type Cubic, nearestOn, pointAt, split } from './bezier';
 import { fitOne } from './fit';
-import { type Curve, type CurveNode, type NodeType, segments } from './model';
+import { type Curve, type CurveNode, type NodeType, isAxisEnd, isOpenEnd, onAxis, otherSide, segments, squareTo } from './model';
 import { resample } from './stroke';
-import { type Vec, add, dist, len, lerp, mul, sub, unit } from './vec';
+import { type Vec, add, dist, dot, len, lerp, mul, sub, unit } from './vec';
 
 const THIRD = 1 / 3;
 /** Share of the distance to the neighbour used by automatic handles (as Blender does). */
 const AUTO_REACH = 0.39;
 
-function neighbours(c: Curve, i: number): [CurveNode | null, CurveNode | null] {
+function neighbours(c: Curve, i: number): [Vec | null, Vec | null] {
   const n = c.nodes.length;
-  if (c.closed) return [c.nodes[(i - 1 + n) % n], c.nodes[(i + 1) % n]];
-  return [c.nodes[i - 1] ?? null, c.nodes[i + 1] ?? null];
+  if (c.closed) return [c.nodes[(i - 1 + n) % n].p, c.nodes[(i + 1) % n].p];
+  const [prev, next] = [c.nodes[i - 1]?.p ?? null, c.nodes[i + 1]?.p ?? null];
+  if (!isAxisEnd(c, i)) return [prev, next];
+  // On the centre line, the neighbour on the far side is the reflection of the one on this side.
+  const far = apply(reflection(c.mirror!), (prev ?? next)!);
+  return [prev ?? far, next ?? far];
 }
-
-export const isOpenEnd = (c: Curve, i: number): boolean => !c.closed && (i === 0 || i === c.nodes.length - 1);
 
 /** Where the handles of an auto or vector node belong, given its neighbours. */
 function calculated(c: Curve, i: number): CurveNode {
   const n = c.nodes[i];
   if (n.type !== 'auto' && n.type !== 'vector') return n;
   const [prev, next] = neighbours(c, i);
-  if (n.type === 'vector' || !prev || !next) {
-    return { ...n, hIn: prev ? lerp(n.p, prev.p, THIRD) : n.p, hOut: next ? lerp(n.p, next.p, THIRD) : n.p };
-  }
-  const a = sub(n.p, prev.p);
-  const b = sub(next.p, n.p);
+  // An open line's end has only one handle in use.
+  const live = (hIn: Vec, hOut: Vec): CurveNode => ({
+    ...n,
+    hIn: c.closed || i > 0 ? hIn : n.p,
+    hOut: c.closed || i < c.nodes.length - 1 ? hOut : n.p,
+  });
+  if (n.type === 'vector' || !prev || !next) return live(prev ? lerp(n.p, prev, THIRD) : n.p, next ? lerp(n.p, next, THIRD) : n.p);
+  const a = sub(n.p, prev);
+  const b = sub(next, n.p);
   const sum = add(unit(a), unit(b));
-  // The line doubles straight back on itself: go round the end sideways.
-  const dir = len(sum) > 1e-6 ? unit(sum) : { x: -unit(a).y, y: unit(a).x };
-  return { ...n, hIn: add(n.p, mul(dir, -len(a) * AUTO_REACH)), hOut: add(n.p, mul(dir, len(b) * AUTO_REACH)) };
+  let dir = unit(sum);
+  if (len(sum) <= 1e-6) {
+    // The line doubles straight back on itself: go round the end sideways, on whichever side it already does.
+    dir = { x: -unit(a).y, y: unit(a).x };
+    if (dot(dir, sub(n.hOut, n.p)) < -1e-9 || dot(dir, sub(n.p, n.hIn)) < -1e-9) dir = mul(dir, -1);
+  }
+  return live(add(n.p, mul(dir, -len(a) * AUTO_REACH)), add(n.p, mul(dir, len(b) * AUTO_REACH)));
 }
 
 /** Recalculate a node and its two neighbours, wherever their handles are automatic. */
@@ -44,6 +55,7 @@ export function setNodeType(c: Curve, i: number, type: NodeType): Curve {
   const n = c.nodes[i];
   if (n.type === type) return c;
   let node: CurveNode = { ...n, type };
+  if (type === 'aligned' && n.type !== 'auto' && isAxisEnd(c, i)) node = squared(c.mirror!, node, i === 0 ? 'hOut' : 'hIn');
   if (type === 'aligned' && n.type !== 'auto' && !isOpenEnd(c, i)) {
     const a = sub(n.p, n.hIn);
     const b = sub(n.hOut, n.p);
@@ -53,6 +65,66 @@ export function setNodeType(c: Curve, i: number, type: NodeType): Curve {
   }
   const out = { ...c, nodes: c.nodes.map((m, j) => (j === i ? node : m)) };
   return type === 'auto' || type === 'vector' ? { ...out, nodes: out.nodes.map((m, j) => (j === i ? calculated(out, i) : m)) } : out;
+}
+
+/** Turn an end's handle square to the centre line, keeping its length. */
+function squared(axis: Axis, n: CurveNode, side: 'hIn' | 'hOut'): CurveNode {
+  const flat = sub(squareTo(axis, n.p, n[side]), n.p);
+  if (len(flat) < 1e-9) return { ...n, type: 'free' }; // it runs along the centre line, so there is no smooth way across
+  return { ...n, [side]: add(n.p, mul(unit(flat), dist(n.p, n[side]))) };
+}
+
+/** If an end of a symmetrical line is within `reach` of the centre line, put it exactly there, to meet its reflection. */
+export function landOnAxis(c: Curve, i: number, reach: number, wasThere = false): Curve {
+  if (!c.mirror || !isOpenEnd(c, i)) return c;
+  const n = c.nodes[i];
+  const foot = footOn(c.mirror, n.p);
+  if (dist(foot, n.p) > reach) return c;
+  // A tiny tick beside the centre line would collapse if both its ends landed.
+  const other = c.nodes[i === 0 ? c.nodes.length - 1 : 0].p;
+  const tiny = onAxis(c.mirror, other) && c.nodes.every((m) => dist(m.p, foot) <= 2 * reach);
+  if (!wasThere && tiny && dist(other, foot) < dist(other, n.p) / 2) return c;
+  const by = sub(foot, n.p);
+  const landed: CurveNode = { ...n, p: foot, hIn: add(n.hIn, by), hOut: add(n.hOut, by) };
+  const put = (node: CurveNode): Curve => settle({ ...c, nodes: c.nodes.map((m, j) => (j === i ? node : m)) }, i);
+  if (wasThere || n.type === 'vector' || n.type === 'auto') return put(landed);
+  // The same rule as closing a loop: nearly straight across means flow through, anything else is a corner.
+  const side = i === 0 ? 'hOut' : 'hIn';
+  const smooth = squared(c.mirror, { ...landed, type: 'aligned' }, side);
+  const across = dot(unit(sub(landed[side], foot)), unit(sub(smooth[side], foot))) > 0.95;
+  return put(across ? smooth : { ...landed, type: 'free' });
+}
+
+/** Lies wholly along the centre line. */
+export const liesOn = (axis: Axis, c: Curve): boolean => segments(c).flat().every((p) => onAxis(axis, p));
+
+/** Make a line symmetrical. Ends within `reach` of the centre line meet it. A line that ends up lying along it stays ordinary. */
+export function linked(c: Curve, axis: Axis, reach: number): Curve {
+  const last = c.nodes.length - 1;
+  const off = (i: number) => dist(c.nodes[i].p, footOn(axis, c.nodes[i].p));
+  const order = off(0) <= off(last) ? [0, last] : [last, 0]; // nearest first
+  const out = order.reduce<Curve>((o, i) => landOnAxis(o, i, reach), { ...c, mirror: axis });
+  return liesOn(axis, out) ? { ...out, mirror: null } : out;
+}
+
+/** Has an end that is not already joined to its reflection. */
+export const hasFreeEnd = (c: Curve): boolean => !c.closed && !(isAxisEnd(c, 0) && isAxisEnd(c, c.nodes.length - 1));
+
+/** A symmetrical line as ordinary lines: one, where its sides meet on the centre line, or else two. */
+export function outlines(c: Curve): Curve[] {
+  const other = otherSide(c);
+  if (!other) return [c];
+  const near = { ...c, mirror: null };
+  if (liesOn(c.mirror!, c)) return [near]; // both sides are the same line
+  const last = c.nodes.length - 1;
+  const [startMeets, endMeets] = [isAxisEnd(c, 0), isAxisEnd(c, last)];
+  if (!startMeets && !endMeets) return [near, other];
+  const back = reversed(other).nodes;
+  if (!endMeets) return [{ ...near, nodes: [...back.slice(0, -1), { ...c.nodes[0], hIn: back[last].hIn }, ...c.nodes.slice(1)] }];
+  const end = { ...c.nodes[last], hOut: back[0].hOut };
+  if (!startMeets) return [{ ...near, nodes: [...c.nodes.slice(0, -1), end, ...back.slice(1)] }];
+  const start = { ...c.nodes[0], hIn: back[last].hIn };
+  return [{ ...near, closed: true, nodes: [start, ...c.nodes.slice(1, -1), end, ...back.slice(1, -1)] }];
 }
 
 /** After its handles were changed to keep the line's shape, a calculated node may need to become a manual one. */
@@ -166,7 +238,13 @@ const reversed = (c: Curve): Curve => ({ ...c, nodes: [...c.nodes].reverse().map
 
 /** Join two open lines at their nearest ends, keeping the first one's name and style. If the other ends meet too, close the loop. */
 export function joinCurves(a: Curve, b: Curve, reach: number): Curve {
-  const options = [a, reversed(a)].flatMap((x) => [b, reversed(b)].map((y) => ({ x, y, gap: dist(x.nodes[x.nodes.length - 1].p, y.nodes[0].p) })));
+  const other = otherSide(b);
+  const seconds = [b, other && { ...other, mirror: b.mirror }].flatMap((y) => (y ? [y, reversed(y)] : []));
+  // An end on the centre line is already joined to the other side.
+  const firsts = [a, reversed(a)].filter((x) => !isAxisEnd(x, x.nodes.length - 1));
+  const options = firsts.flatMap((x) =>
+    seconds.filter((y) => !isAxisEnd(y, 0)).map((y) => ({ x, y, gap: dist(x.nodes[x.nodes.length - 1].p, y.nodes[0].p) })),
+  );
   const { x, y, gap } = options.reduce((best, o) => (o.gap < best.gap ? o : best));
   const last = x.nodes[x.nodes.length - 1];
   const first = y.nodes[0];
@@ -178,6 +256,7 @@ export function joinCurves(a: Curve, b: Curve, reach: number): Curve {
   } else {
     out = { ...a, nodes: [...x.nodes.slice(0, -1), ...bridge(last, first), ...y.nodes.slice(1)] };
   }
+  if (isAxisEnd(out, 0) || isAxisEnd(out, out.nodes.length - 1)) return out;
   return dist(out.nodes[0].p, out.nodes[out.nodes.length - 1].p) <= reach ? closeCurve(out, reach) : out;
 }
 

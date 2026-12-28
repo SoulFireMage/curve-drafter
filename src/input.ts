@@ -1,14 +1,15 @@
 // Pen draws and edits, fingers only navigate. A mouse stands in for the pen on a desktop.
-import { boxAround, centre, move, resize, rotate } from './affine';
+import { type Matrix, apply, boxAround, centre, move, reflection, resize, rotate, turned } from './affine';
 import type { App } from './app';
 import { DOUBLE_TAP_MS, DRAG_START_PX, GRAB_RADIUS_PX, HANDLE_PREFERENCE_PX, LONG_PRESS_MS, PALM_UNDO_MS, PAN_START_PX, ROTATE_CATCH_DEG, ROTATE_STEP_DEG } from './constants';
 import { frameOf } from './frame';
 import { type HandleSide, REFERENCE, inReference, liveHandles } from './model';
 import type { Renderer } from './render';
-import { type Vec, dist, dot, sub } from './vec';
+import { type Vec, dist, dot, lerp, sub } from './vec';
 import { type Size, type View, pinchView, toDoc, toScreen, zoomView } from './view';
 
-type Grab = { node: number; side: HandleSide | null };
+/** `via` maps the screen's side of a symmetrical line to the side its nodes describe, when the pen is on the reflection. */
+type Grab = { node: number; side: HandleSide | null; via: Matrix | null };
 type Hold = { kind: 'inside' } | { kind: 'corner'; opposite: Vec } | { kind: 'turn'; about: Vec };
 type PenAction =
   | { kind: 'draw'; points: Vec[]; travelled: boolean }
@@ -28,6 +29,11 @@ export interface Surface {
   dismiss(): boolean;
   /** Open the menu for the selected node, beside this point. */
   openMenu(at: Vec): void;
+}
+
+/** Where a drag passed the starting distance. Measuring from there, nothing jumps and no movement is lost. */
+function crossing(start: Vec, p: Vec): Vec {
+  return lerp(start, p, Math.min(1, DRAG_START_PX / Math.max(1e-9, dist(start, p))));
 }
 
 export class Input {
@@ -80,28 +86,29 @@ export class Input {
     if (this.app.tool === 'draw') {
       const points = [toDoc(this.surface.view, p)];
       this.pen = { id: e.pointerId, start: p, action: { kind: 'draw', points, travelled: false } };
-      this.ink.startInk();
+      this.ink.startInk(this.surface.view.scale);
       this.ink.addInk(points);
     } else if (this.app.tool === 'line') {
       this.pen = { id: e.pointerId, start: p, action: { kind: 'line', to: p, travelled: false } };
-      this.ink.startInk();
+      this.ink.startInk(this.surface.view.scale);
     } else if (this.app.tool === 'move') {
       this.pen = { id: e.pointerId, start: p, action: { kind: 'arrange', hold: this.holdAt(p), from: null, to: p, moved: false } };
     } else {
       const grab = this.grabAt(p);
       const action: PenAction = { kind: 'press', grab, from: null, moved: false };
       this.pen = { id: e.pointerId, start: p, action };
-      if (grab && !grab.side) action.held = setTimeout(() => this.openMenu(grab.node), LONG_PRESS_MS);
+      if (grab && !grab.side) action.held = setTimeout(() => this.openMenu(grab), LONG_PRESS_MS);
     }
   };
 
   /** Ends the press, so nothing the pen does before it lifts can move the node. */
-  private openMenu(node: number): void {
+  private openMenu({ node, via }: Grab): void {
     const { app, surface } = this;
     if (this.pen) this.pen.action = { kind: 'press', grab: null, from: null, moved: true };
     this.lastTap = null;
     app.select(app.curveId, node);
-    surface.openMenu(toScreen(surface.view, app.curve!.nodes[node].p));
+    const { p } = app.curve!.nodes[node];
+    surface.openMenu(toScreen(surface.view, via ? apply(via, p) : p));
   }
 
   /** The pen has landed: any hand already on the glass is resting, not navigating. */
@@ -141,13 +148,13 @@ export class Input {
       action.travelled ||= dist(p, start) >= DRAG_START_PX;
       action.to = p;
       const { view } = this.surface;
-      if (action.travelled) this.ink.setLine(this.app.snap(toDoc(view, start)), this.app.snap(toDoc(view, p)));
+      if (action.travelled) this.ink.setLine(...this.app.snapLine(toDoc(view, start), toDoc(view, p), 1 / view.scale));
       return;
     }
     if (action.kind === 'arrange') {
       if (dist(p, start) >= DRAG_START_PX) action.moved = true;
       if (!action.moved) return;
-      action.from ??= p;
+      action.from ??= crossing(start, p);
       action.to = p;
       if (action.hold) this.arrange(action.hold, toDoc(this.surface.view, action.from), toDoc(this.surface.view, p));
       else this.ink.setBand(start, p);
@@ -158,13 +165,13 @@ export class Input {
       clearTimeout(action.held);
     }
     if (!action.moved || !action.grab) return;
-    // Measure from where the drag began, so the node doesn't jump as the threshold is crossed.
-    action.from ??= p;
-    const { node, side } = action.grab;
+    action.from ??= crossing(start, p);
+    const { node, side, via } = action.grab;
+    const { scale } = this.surface.view;
     const px = sub(p, action.from);
-    const by = { x: px.x / this.surface.view.scale, y: px.y / this.surface.view.scale };
-    if (side) this.app.previewHandleMove(node, side, by);
-    else this.app.previewNodeMove(node, by);
+    const by = { x: px.x / scale, y: px.y / scale };
+    if (side) this.app.previewHandleMove(node, side, via ? turned(via, by) : by);
+    else this.app.previewNodeMove(node, by, 1 / scale, via);
   };
 
   private up = (e: PointerEvent): void => {
@@ -175,8 +182,7 @@ export class Input {
     if (this.middle?.id === e.pointerId) this.middle = null;
     if (this.pen?.id !== e.pointerId) return;
     const { action, start } = this.pen;
-    // The pen may have travelled since the last move. A tap on a node must stay a tap, though.
-    if (action.kind === 'draw' || action.kind === 'line' || action.from) this.move(e);
+    this.move(e); // the pen may have travelled since the last move event
     this.release();
     const { view } = this.surface;
     if (action.kind === 'draw') {
@@ -206,7 +212,7 @@ export class Input {
     const { node, side } = action.grab;
     const now = performance.now();
     if (!side && this.lastTap?.node === node && now - this.lastTap.at < DOUBLE_TAP_MS) {
-      this.openMenu(node);
+      this.openMenu(action.grab);
       return;
     }
     this.lastTap = side ? null : { node, at: now };
@@ -290,7 +296,7 @@ export class Input {
   private release(): void {
     if (this.pen?.action.kind === 'press') clearTimeout(this.pen.action.held);
     this.pen = null;
-    this.ink.startInk();
+    this.ink.startInk(this.surface.view.scale);
     this.ink.setBand(null);
     this.surface.setBusy(false);
   }
@@ -301,6 +307,13 @@ export class Input {
     if (this.touches.size === 0) this.gesture = null;
   }
 
+  /** The palm-undo time counts from when the view first moves, however long the hand rested before that. */
+  private startMoving(): void {
+    if (!this.gesture || this.gesture.moving) return;
+    this.gesture.moving = true;
+    this.gesture.at = performance.now();
+  }
+
   private moveTouch(e: PointerEvent): void {
     const from = this.touches.get(e.pointerId);
     if (!from || !this.gesture || this.ignored.has(e.pointerId)) return;
@@ -308,11 +321,11 @@ export class Input {
     const [first, second] = [...this.touches.entries()];
     if (!second && !this.gesture.moving) {
       if (dist(to, this.gesture.start) < PAN_START_PX) return;
-      this.gesture.moving = true;
+      this.startMoving();
       this.touches.set(e.pointerId, to);
       return;
     }
-    this.gesture.moving = true;
+    this.startMoving();
     this.touches.set(e.pointerId, to);
     const v = this.surface.view;
     if (!second) {
@@ -345,10 +358,12 @@ export class Input {
         grab = g;
       }
     };
-    curve.nodes.forEach((n, i) => consider(n.p, 0, { node: i, side: null }));
     const i = this.app.state.node;
-    if (i !== null) {
-      for (const side of liveHandles(curve, i)) consider(curve.nodes[i][side], HANDLE_PREFERENCE_PX, { node: i, side });
+    for (const via of curve.mirror ? [null, reflection(curve.mirror)] : [null]) {
+      const seen = (v: Vec) => (via ? apply(via, v) : v);
+      curve.nodes.forEach((n, node) => consider(seen(n.p), 0, { node, side: null, via }));
+      if (i === null) continue;
+      for (const side of liveHandles(curve, i)) consider(seen(curve.nodes[i][side]), HANDLE_PREFERENCE_PX, { node: i, side, via });
     }
     return grab;
   }

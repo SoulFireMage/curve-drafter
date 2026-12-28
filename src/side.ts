@@ -110,7 +110,17 @@ export function sidePanels(app: App, tapped: () => void): () => void {
     const ids = new Set(picked);
     const front = [...drawing.curves].reverse();
     const { scrollTop } = $('#lines-panel');
+    // Rebuilding would drop the keyboard's place, so note it and put it back.
+    const focused = document.activeElement?.closest<HTMLElement>('#line-list button');
+    const place = focused && {
+      id: focused.closest('li')!.dataset.id,
+      at: [...focused.closest('li')!.querySelectorAll('button')].indexOf(focused as HTMLButtonElement),
+    };
     list.replaceChildren(...front.map((c, i) => lineRow(c, i === 0, i === front.length - 1, ids.has(c.id))));
+    if (place) {
+      const li = [...list.children].find((x) => (x as HTMLElement).dataset.id === place.id);
+      li?.querySelectorAll('button')[place.at]?.focus({ preventScroll: true });
+    }
     $('#lines-panel').scrollTop = scrollTop;
     $('#no-lines').hidden = front.length > 0;
   }
@@ -122,6 +132,7 @@ export function sidePanels(app: App, tapped: () => void): () => void {
   const width = $<HTMLInputElement>('#page-width');
   const height = $<HTMLInputElement>('#page-height');
 
+  const reference = () => app.state.drawing.reference;
   let request = 0;
   $('#add-picture').addEventListener('click', () => picker.click());
   picker.addEventListener('change', async () => {
@@ -131,12 +142,13 @@ export function sidePanels(app: App, tapped: () => void): () => void {
     note.textContent = 'Opening the picture…';
     const mine = ++request;
     const { doc } = app.state;
+    const before = reference()?.image;
     try {
       const p = await addPicture(file);
       await app.idle();
       if (mine !== request) return; // another picture was chosen meanwhile
-      if (doc !== app.state.doc) {
-        note.textContent = 'You changed drawings, so the picture was not added.';
+      if (doc !== app.state.doc || before !== reference()?.image) {
+        note.textContent = 'Things changed while the picture was opening, so it was not added.';
         return;
       }
       const page = app.state.drawing;
@@ -154,7 +166,6 @@ export function sidePanels(app: App, tapped: () => void): () => void {
       note.textContent = "That file isn't a picture this tablet can open.";
     }
   });
-  const reference = () => app.state.drawing.reference;
   const change = (c: { visible?: boolean; locked?: boolean }) => {
     app.finish();
     const r = reference();
@@ -172,6 +183,13 @@ export function sidePanels(app: App, tapped: () => void): () => void {
     done: () => app.finish(),
     cancel: () => app.cancel(),
   });
+
+  for (const b of document.querySelectorAll<HTMLButtonElement>('#axis-choice button')) {
+    // The other direction starts from the middle of the page.
+    b.addEventListener('click', () => app.setSymmetry({ on: true, axis: b.dataset.axis as 'x' | 'y', at: null }));
+  }
+  $('#axis-page').addEventListener('click', () => app.setSymmetry({ on: true, at: null }));
+  $('#axis-picked').addEventListener('click', () => app.centreOnPicked());
 
   $('#grid-show').addEventListener('click', () => app.setGrid({ show: !app.state.drawing.grid.show }));
   $('#grid-snap').addEventListener('click', () => app.setGrid({ snap: !app.state.drawing.grid.snap }));
@@ -192,7 +210,7 @@ export function sidePanels(app: App, tapped: () => void): () => void {
   }
 
   function refreshPage(): void {
-    const { reference: r, grid, width: w, height: h } = app.state.drawing;
+    const { reference: r, grid, symmetry, width: w, height: h } = app.state.drawing;
     const press = (q: string, on: boolean) => $(q).setAttribute('aria-pressed', String(on));
     $('#picture-settings').hidden = !r;
     $('#add-picture').textContent = r ? 'Change the picture' : 'Add a picture';
@@ -202,6 +220,8 @@ export function sidePanels(app: App, tapped: () => void): () => void {
       press('#picture-lock', r.locked);
       if (!pictureUrl(r.image)) note.textContent = 'This picture is no longer in the browser. Add it again.';
     }
+    for (const axis of ['x', 'y']) press(`[data-axis=${axis}]`, symmetry.on && symmetry.axis === axis);
+    $<HTMLButtonElement>('#axis-picked').disabled = !app.pickedCurves.length;
     press('#grid-show', grid.show);
     press('#grid-snap', grid.snap);
     $('#grid-size').textContent = String(grid.size);

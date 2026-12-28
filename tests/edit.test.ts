@@ -6,7 +6,7 @@ import { type Curve, type CurveNode, type NodeType, moveNode, segments } from '.
 import { type Vec, dist, sub, turnDeg } from '../src/vec';
 
 const curve = (nodes: readonly CurveNode[], closed = false): Curve => ({
-  id: 'c', name: 'c', curveType: 'bezier', nodes, closed, stroke: '#000000', strokeWidth: 1, visible: true, locked: false,
+  id: 'c', name: 'c', curveType: 'bezier', nodes, closed, stroke: '#000000', strokeWidth: 1, visible: true, locked: false, mirror: null,
 });
 const wave = curve(fitStroke(Array.from({ length: 200 }, (_, i) => ({ x: i * 3, y: 100 * Math.sin(i / 32) })), 1, 80));
 const at = (x: number, y: number, type: NodeType): CurveNode => ({ p: { x, y }, hIn: { x, y }, hOut: { x, y }, type });

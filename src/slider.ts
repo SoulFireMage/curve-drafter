@@ -24,7 +24,10 @@ export function bindSlider(track: HTMLElement, on: { slide(value: number): void;
     sliding = null;
     act();
   };
-  track.addEventListener('pointerup', end(on.done));
+  track.addEventListener('pointerup', (e) => {
+    if (e.pointerId === sliding) slide(e); // it may have moved since the last move event
+    end(on.done)(e);
+  });
   track.addEventListener('pointercancel', end(on.cancel));
   // Keyboard
   input.addEventListener('input', () => on.slide(input.valueAsNumber));
