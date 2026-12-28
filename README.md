@@ -25,7 +25,9 @@ The full specification is in [curve-drafter-brief.md](curve-drafter-brief.md). I
 - **File:** autosaves in the browser, and saves and opens project files.
 - **Export:** PNG or JPEG at a chosen size, with a warning when thin lines would look faint and an option to keep them visible, or SVG with named paths.
 
-Still to come (stage 4): offline install and smooth cage curves.
+- **Offline:** opens without a connection after the first visit, and installs as an app. A new version waits until it is asked for, or until the next launch.
+
+Still to come (stage 4): smooth cage curves, if wanted.
 
 ## Tuning the feel
 
@@ -37,6 +39,7 @@ Every threshold (drag distance, grab radius, hook length, corner sharpness, fit 
 - `app`, `history`: state and undo. `project`: the file format. `export`: export sizes and SVG.
 - `input`: pen, touch and mouse. `render`: the drawing on screen. `raster`: PNG and JPEG.
 - `storage`, `autosave`: IndexedDB. `pictures`: reference pictures.
+- `offline`, `worker.js`: the offline copy and updates. The build writes `sw.js` with a fingerprint of every file, so a half-published version is never used.
 - `frame`: the Move tool's frame. `panels`: File and Export. `side`: Lines and Page. `slider`: pen-friendly sliders. `main`: wiring.
 
 No runtime dependencies. Paper.js, bezier-js and fit-curve were considered; the fitting needed here is one short file, and it needed its own corner detection and hook trimming, so a library would have added more than it saved.

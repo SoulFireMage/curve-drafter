@@ -6,6 +6,7 @@
     <meta name="theme-color" content="#ffffff" />
     <meta name="description" content="Draw a rough line with a stylus, then adjust its nodes until it is right." />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f5fd6'/%3E%3Cpath d='M6 23C10 5 22 27 26 9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <link rel="manifest" href="./manifest.webmanifest" />
     <title>Curve Drafter</title>
   </head>
   <body>
@@ -22,6 +23,7 @@
       <main id="stage">
         <svg id="canvas" aria-label="Drawing area"></svg>
         <div id="saved" role="status"></div>
+        <button type="button" id="update" hidden>New version ready. Tap to update</button>
         <p id="hint" role="status"></p>
         <div id="node-menu" class="popup menu" role="menu" hidden>
           <button type="button" role="menuitemradio" data-type="auto">Round (auto)</button>
@@ -140,6 +142,8 @@
       </div>
       <input id="picker" type="file" hidden />
       <p id="file-note" class="note" role="status"></p>
+      <p id="offline-note"></p>
+      <button type="button" id="install" hidden>Install as an app</button>
     </dialog>
 
     <dialog id="rename-panel" aria-labelledby="rename-title">

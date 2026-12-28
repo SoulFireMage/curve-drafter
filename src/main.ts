@@ -1,5 +1,6 @@
 import './style.css';
 import { App, type Side, type Tool } from './app';
+import { keepOffline, startOnNewest } from './offline';
 import { autosave } from './autosave';
 import { CLOSE_MERGE_PX, COPY_OFFSET_PX, WIDTHS } from './constants';
 import { Input } from './input';
@@ -36,6 +37,7 @@ let changedSinceSave = (): void => {};
 /** Nothing works until the last drawing is back, so nothing done early can be overwritten by it. */
 function setInert(inert: boolean): void {
   for (const b of [...bars, ...popups, ...sides]) b.inert = inert;
+  $('#update').inert = inert;
 }
 setInert(true);
 
@@ -300,7 +302,7 @@ for (const type of ['contextmenu', 'selectstart', 'dragstart', 'gesturestart']) 
 }
 document.addEventListener('wheel', (e) => e.ctrlKey && e.preventDefault(), { passive: false });
 document.addEventListener('keydown', (e) => {
-  if (!(e.ctrlKey || e.metaKey) || bars[0].inert || typing(e) || document.querySelector('dialog[open]')) return;
+  if (!(e.ctrlKey || e.metaKey) || $('#app').inert || bars[0].inert || typing(e) || document.querySelector('dialog[open]')) return;
   const key = e.key.toLowerCase();
   if (key !== 'z' && key !== 'y') return;
   e.preventDefault();
@@ -308,8 +310,12 @@ document.addEventListener('keydown', (e) => {
   else app.undo();
 });
 
+if (await startOnNewest()) await new Promise(() => {}); // reloading
+
 const saved = $('#saved');
+let saving = { safe: true, failed: false };
 changedSinceSave = await autosave(app, (text, bad = false) => {
+  saving = { safe: !bad && text !== 'Saving…', failed: bad };
   saved.textContent = text;
   saved.classList.toggle('bad', bad);
 });
@@ -342,5 +348,9 @@ new Input(svg, app, renderer, {
 });
 setInert(false);
 document.documentElement.dataset.ready = '';
+keepOffline(() => saving, () => app.finish(), (text) => {
+  notice = text;
+  showControls();
+});
 // Ask Chrome not to clear the drawing when storage runs low.
 void navigator.storage?.persist?.();
