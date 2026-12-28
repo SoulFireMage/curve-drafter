@@ -157,3 +157,11 @@ Brushes, pressure effects, text, gradients, fills, boolean operations, animation
 1. Do "acute" and "sharp" match the two Sharp node types above?
 2. What will the receiving session do with the drawing: look at it (PNG), or build geometry from it (SVG)?
 3. What made Vector Ink hard? The answer should become an acceptance check.
+
+## Answers from the user (28 December 2026, after stage 1)
+
+- **Feel:** approved on the Tab S8, including palm rejection, deep zoom, landscape and hundreds of curves. Keep the tuning.
+- **Node types:** the user thinks in two kinds, sharp and round, and wants an obvious switch between them. The four-way menu stays as the detailed version.
+- **Export:** the receiving session usually looks at a PNG or JPEG, as large as stays fast, with a size that suits the drawing so thin lines aren't lost. SVG as well, if it comes easily.
+- **Vector Ink:** the user couldn't work out how it worked. Acceptance check: what to do next must be clear at a glance.
+- **Closing a loop** was moved forward from stage 3 to stage 2.

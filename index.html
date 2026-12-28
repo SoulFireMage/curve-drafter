@@ -9,23 +9,93 @@
     <title>Curve Drafter</title>
   </head>
   <body>
-    <div id="app">
+    <div id="app" data-tool="draw">
       <div class="bar" id="top">
         <button id="undo" type="button" disabled><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6" /></svg>Undo</button>
         <button id="redo" type="button" disabled><svg viewBox="0 0 24 24"><path d="m15 7 5 5-5 5M20 12H10a6 6 0 0 0-6 6" /></svg>Redo</button>
         <button id="fit" type="button"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>Fit to screen</button>
-        <div id="input"><span>Last input</span> <span id="seen">None yet</span></div>
+        <button id="file" type="button"><svg viewBox="0 0 24 24"><path d="M4 6h6l2 3h8v10H4z" /></svg>File</button>
+        <button id="export" type="button"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7" /></svg>Export</button>
+        <div id="saved" role="status"></div>
       </div>
       <main id="stage">
         <svg id="canvas" aria-label="Drawing area"></svg>
-        <p id="hint"></p>
+        <p id="hint" role="status"></p>
+        <div id="node-menu" class="popup" role="menu" hidden>
+          <button type="button" role="menuitemradio" data-type="auto">Round (auto)</button>
+          <button type="button" role="menuitemradio" data-type="aligned">Round (manual)</button>
+          <button type="button" role="menuitemradio" data-type="vector">Sharp, straight sides</button>
+          <button type="button" role="menuitemradio" data-type="free">Sharp, curved sides</button>
+          <button type="button" role="menuitem" data-delete>Delete node</button>
+        </div>
+        <div id="colours" class="popup" hidden></div>
       </main>
       <div class="bar" id="bottom">
-        <button type="button" data-tool="draw" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z" /></svg>Draw</button>
-        <button type="button" data-tool="adjust" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 18C8 6 16 6 19 18" /><circle cx="5" cy="19" r="2" /><circle cx="19" cy="19" r="2" /></svg>Adjust</button>
-        <div id="detail-row"><label for="detail">Detail</label><div id="track"><input id="detail" type="range" min="0" max="100" value="50" /></div></div>
+        <div id="tools">
+          <button type="button" data-tool="draw"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z" /></svg>Draw</button>
+          <button type="button" data-tool="line"><svg viewBox="0 0 24 24"><path d="M5 19 19 5" /></svg>Line</button>
+          <button type="button" data-tool="adjust"><svg viewBox="0 0 24 24"><path d="M5 18C8 6 16 6 19 18" /><circle cx="5" cy="19" r="2" /><circle cx="19" cy="19" r="2" /></svg>Adjust</button>
+        </div>
+        <div id="options">
+          <div class="group for-adjust pair">
+            <button type="button" id="round"><svg viewBox="0 0 24 24"><path d="M4 19C7 3 17 3 20 19" /></svg>Round</button>
+            <button type="button" id="sharp"><svg viewBox="0 0 24 24"><path d="M4 19 12 5l8 14" /></svg>Sharp</button>
+          </div>
+          <div class="group for-adjust">
+            <button type="button" id="delete-node">Delete node</button>
+            <button type="button" id="loop">Close loop</button>
+            <button type="button" id="delete-line">Delete line</button>
+          </div>
+          <div id="detail-row" class="for-draw"><label for="detail">Detail</label><div id="track"><input id="detail" type="range" min="0" max="100" value="50" /></div></div>
+          <div class="group">
+            <button type="button" id="colour" aria-label="Colour"><span id="swatch"></span></button>
+            <button type="button" id="thinner" aria-label="Thinner">&minus;</button>
+            <div id="width"><span>Width</span><b id="width-value">3</b></div>
+            <button type="button" id="thicker" aria-label="Thicker">+</button>
+          </div>
+        </div>
       </div>
     </div>
+
+    <dialog id="file-panel" aria-labelledby="file-title">
+      <header><h2 id="file-title">File</h2><button type="button" data-close>Done</button></header>
+      <label class="field">Name<input id="name" type="text" maxlength="80" autocomplete="off" spellcheck="false" /></label>
+      <p>Your drawing is kept in this browser as you work. Clearing the browser's data would delete it, so save a file of anything you care about.</p>
+      <div class="row">
+        <button type="button" id="save-file" class="main">Save a file</button>
+        <button type="button" id="open-file">Open a file</button>
+        <button type="button" id="new-drawing">New drawing</button>
+      </div>
+      <input id="picker" type="file" hidden />
+      <p id="file-note" class="note" role="status"></p>
+    </dialog>
+
+    <dialog id="export-panel" aria-labelledby="export-title">
+      <header><h2 id="export-title">Export</h2><button type="button" data-close>Done</button></header>
+      <div class="field">Format
+        <div class="pair" id="format"><button type="button" data-value="png">PNG</button><button type="button" data-value="jpeg">JPEG</button><button type="button" data-value="svg">SVG</button></div>
+      </div>
+      <div class="field">Include
+        <div class="pair" id="area"><button type="button" data-value="drawing">Just the drawing</button><button type="button" data-value="page">Whole page</button></div>
+      </div>
+      <div class="field" id="background-field">Background
+        <div class="pair" id="background"><button type="button" data-value="white">White</button><button type="button" data-value="none">See-through</button></div>
+      </div>
+      <div class="field" id="size-field"><label for="size">Longer side, in pixels</label>
+        <div class="row">
+          <input id="size" type="number" inputmode="numeric" min="64" max="16384" />
+          <div class="pair" id="presets"><button type="button" data-value="2048">2048</button><button type="button" data-value="4096">4096</button><button type="button" data-value="8192">8192</button></div>
+        </div>
+      </div>
+      <p id="export-info"></p>
+      <p id="export-warning" class="warning" hidden></p>
+      <button type="button" id="use-bigger" hidden></button>
+      <div class="row">
+        <button type="button" id="download" class="main">Download</button>
+        <button type="button" id="share">Share</button>
+      </div>
+      <p id="export-note" class="note" role="status"></p>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
