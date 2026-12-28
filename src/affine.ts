@@ -62,3 +62,8 @@ export function footOn(axis: Axis, v: Vec): Vec {
   const r = apply(reflection(axis), v);
   return { x: (v.x + r.x) / 2, y: (v.y + r.y) / 2 };
 }
+/** Whether two points are on the same side of the centre line. */
+export function sameSide([p, q]: Axis, a: Vec, b: Vec): boolean {
+  const side = (v: Vec) => (q.x - p.x) * (v.y - p.y) - (q.y - p.y) * (v.x - p.x);
+  return side(a) * side(b) >= 0;
+}

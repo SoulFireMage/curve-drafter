@@ -52,6 +52,7 @@ test('Clone from Adjust, place it, and Clone again repeats the step', async ({},
   await everyToolReachable();
   await tool('Clone');
   await expect(curves()).toHaveCount(2);
+  await expect(page.locator('#tools [aria-pressed=true]')).toHaveText('Move');
   const [a, b] = [await box(0), await box(1)];
   const from: P = [b.x + b.width / 2, b.y + b.height / 2];
   // Undo the small starting offset downwards, and step across.

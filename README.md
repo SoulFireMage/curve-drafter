@@ -14,10 +14,11 @@ The full specification is in [curve-drafter-brief.md](curve-drafter-brief.md). I
 - **Draw:** a freehand stroke becomes a smooth curve with few nodes. The hooks a pen leaves as it lands and lifts are trimmed. **Detail** refits the newest curve until you reshape it.
 - **Line:** drag out a straight line, then add nodes and pull it into shape.
 - **Adjust:** tap a line to select it, and tap it again to add a node. Drag nodes and handles. **Round** and **Sharp** switch the selected node; a long press or double tap opens the full menu. Circles are round nodes, squares are sharp ones.
+- **Join** (in Adjust) lights up every free end: tap two and they become one line, with a straight side across any gap.
 - **Close loop** merges ends that nearly meet, or joins distant ones with a straight side. **Open loop** cuts at the selected node.
 - **Width** (0.1 to 48) and **Colour** for each line, and for new ones.
 - **Auto-thin:** the pen gets thinner as you zoom in, so it looks the same on screen. Lines already drawn never change.
-- **Symmetry:** draw one side and the other appears. The two stay linked: drag a node on either side and both change. Ends near the centre line meet it. **Mirror** can link an existing line, or separate the two sides.
+- **Symmetry:** draw one side and the other appears. The two stay linked: drag a node on either side and both change. Ends near the centre line meet it. **Mirror** can link an existing line, or separate the two sides. In Move, the half under the pen leads and the other matches it; turn off **Keep centred** to move both together. Sides that meet in the middle always move as one.
 - **Move:** tap lines to pick them, or drag a box round them. Drag to move, use the corners to resize and the round handle to turn. **Clone** copies them, and tapping it again repeats the same move, turn and resize. **Mirror** (a mirrored copy, or a flip in place), **Join** two open lines, **Delete**.
 - **Lines:** a list, front line first, to rename, hide, lock and reorder. Names become ids in the SVG.
 - **Page:** a picture to trace over (never exported), a grid with optional snapping, and the page size.

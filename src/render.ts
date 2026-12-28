@@ -150,6 +150,16 @@ export class Renderer {
       this.renderFrame(view, size);
       return;
     }
+    if (this.app.joining) {
+      this.overlay.setAttribute('class', '');
+      const { first } = this.app.joining;
+      for (const e of this.app.joinTargets) {
+        const p = toScreen(view, e.p);
+        const chosen = first && first.id === e.id && first.end === e.end && first.far === e.far;
+        el('circle', { class: `end${chosen ? ' chosen' : ''}`, cx: p.x, cy: p.y, r: 11 }, this.overlay);
+      }
+      return;
+    }
     const { curve: c } = this.app;
     if (!c) return;
     const adjusting = this.app.tool === 'adjust';
