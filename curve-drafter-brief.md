@@ -27,6 +27,7 @@ Two ways to make a curve:
 
 1. **Freehand.** Draw a stroke; on lift it becomes a smooth curve with few nodes.
    - Fit cubic Beziers to the stroke (Schneider's algorithm, or equivalent), with corner detection.
+   - Trim the tiny hooks the pen leaves when it lands and lifts. (Added by the user after the first draft.)
    - A "Detail" slider controls fit tolerance, and so the number of nodes. While the new curve is still selected and unedited, moving the slider refits it live from the original stroke.
 2. **Line, then shape.** Drag out a single straight line, then add nodes and pull it into shape.
 

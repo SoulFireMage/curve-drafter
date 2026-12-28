@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="description" content="Draw a rough line with a stylus, then adjust its nodes until it is right." />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231f5fd6'/%3E%3Cpath d='M6 23C10 5 22 27 26 9' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <title>Curve Drafter</title>
+  </head>
+  <body>
+    <div id="app">
+      <div class="bar" id="top">
+        <button id="undo" type="button" disabled><svg viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6" /></svg>Undo</button>
+        <button id="redo" type="button" disabled><svg viewBox="0 0 24 24"><path d="m15 7 5 5-5 5M20 12H10a6 6 0 0 0-6 6" /></svg>Redo</button>
+        <button id="fit" type="button"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></svg>Fit to screen</button>
+        <div id="input"><span>Last input</span> <span id="seen">None yet</span></div>
+      </div>
+      <main id="stage">
+        <svg id="canvas" aria-label="Drawing area"></svg>
+        <p id="hint"></p>
+      </main>
+      <div class="bar" id="bottom">
+        <button type="button" data-tool="draw" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z" /></svg>Draw</button>
+        <button type="button" data-tool="adjust" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M5 18C8 6 16 6 19 18" /><circle cx="5" cy="19" r="2" /><circle cx="19" cy="19" r="2" /></svg>Adjust</button>
+        <div id="detail-row"><label for="detail">Detail</label><div id="track"><input id="detail" type="range" min="0" max="100" value="50" /></div></div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
