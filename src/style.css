@@ -67,6 +67,10 @@ button svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentC
 #app:not([data-tool='adjust']) .for-adjust, #app:not([data-tool='move']) .for-move, #app:not([data-tool='draw']) .for-draw, #app[data-tool='adjust'] .for-pen, #app[data-tool='move'] .for-pen { display: none; }
 #app[data-tool='line'] #options { justify-content: flex-end; }
 /* On a wide screen everything fits on one row, leaving more height for the drawing. */
+@media (max-width: 1239px) {
+  #options .for-adjust svg { display: none; }
+  #options { flex-wrap: wrap; } /* only when a wide font or narrow screen needs it */
+}
 @media (min-width: 1240px) {
   #bottom { flex-wrap: nowrap; }
   #options { flex: 1 1 0; justify-content: flex-end; }

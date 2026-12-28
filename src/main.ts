@@ -89,7 +89,8 @@ function showControls(): void {
   const lines = app.pickedCurves.length;
   button('#pick-all').textContent = app.allPicked ? 'Pick none' : 'Pick all';
   button('#pick-all').disabled = !state.drawing.curves.length;
-  button('#duplicate').disabled = button('#mirror').disabled = !lines;
+  button('#clone-line').disabled = !curve;
+  button('#clone').disabled = button('#mirror').disabled = !lines;
   button('#join').disabled = !app.canJoin;
   $<HTMLButtonElement>('[data-link]').disabled = app.pickedCurves.every((c) => c.mirror);
   $<HTMLButtonElement>('[data-unlink]').disabled = !app.pickedCurves.some((c) => c.mirror);
@@ -116,6 +117,7 @@ function hintText(): string {
   if (tool === 'move') {
     if (app.referencePicked) return 'Drag the picture into place. When it is right, lock it under Page.';
     if (!picked.length) return drawing.curves.length ? 'Tap lines to pick them, or drag a box round them.' : 'Nothing to move yet. Tap Draw first.';
+    if (app.repeats) return 'Put the clone where you want it. Clone again repeats the same step.';
     return app.canJoin ? 'Drag to move, or tap Join to make these one line.' : 'Drag to move. Corners resize, and the round handle turns.';
   }
   if (!curveId) return drawing.curves.length ? 'Tap a line to show its nodes.' : 'Nothing to adjust yet. Tap Draw first.';
@@ -208,7 +210,7 @@ onTap('#delete-line', () => app.deletePicked());
 onTap('#auto-thin', () => app.setThin(app.state.thinFrom === null, view.scale));
 onTap('#symmetry', () => app.setSymmetry({ on: !app.state.drawing.symmetry.on }));
 onTap('#pick-all', () => app.pickAll());
-onTap('#duplicate', () => app.duplicate(COPY_OFFSET_PX / view.scale));
+for (const id of ['#clone', '#clone-line']) onTap(id, () => app.clone(COPY_OFFSET_PX / view.scale));
 onTap('#join', () => app.join(CLOSE_MERGE_PX / view.scale));
 onTap('#delete-picked', () => app.deletePicked());
 onTap('#loop', () => app.toggleClosed(CLOSE_MERGE_PX / view.scale));

@@ -253,6 +253,23 @@ describe('where the two sides meet', () => {
     app.finish();
     near(app.curve!.nodes[at].p, { x: 825, y: 150 });
   });
+  it('Detail keeps a line drawn beside the centre line on it', () => {
+    const { app, mid } = symmetrical();
+    app.addStroke(Array.from({ length: 21 }, (_, i) => ({ x: mid + 5, y: 300 + i * 10 })), 1);
+    app.previewDetail(90);
+    app.finish();
+    app.curve!.nodes.forEach((n) => expect(n.p.x).toBeCloseTo(mid));
+  });
+  it('dragging the far end of a line up to its other end does not squash it to a dot', () => {
+    const { app, mid } = symmetrical();
+    app.addLine({ x: mid, y: 100 }, { x: mid + 50, y: 100 }, 1);
+    app.setTool('adjust');
+    const i = app.curve!.nodes.findIndex((n) => n.p.x > mid + 1);
+    app.select(app.curveId, i);
+    app.previewNodeMove(i, { x: -40, y: 0 }, 1);
+    app.finish();
+    near(app.curve!.nodes[i].p, { x: mid + 10, y: 100 });
+  });
   it('the shared node cannot be deleted from under both sides', () => {
     const { app, mid } = symmetrical();
     app.addLine({ x: mid, y: 100 }, { x: mid + 200, y: 500 }, 1);
@@ -350,6 +367,37 @@ describe('auto-thin', () => {
     expect(app.penStyle(3).strokeWidth).toBe(3);
     expect(app.penStyle(1).strokeWidth).toBe(8); // 9 is not offered
     for (const w of [4, 6, 8]) app.setStyle({ strokeWidth: w }, 3); // stepping through 6 must not catch hold of it
+    expect(app.state.drawing.curves[0].strokeWidth).toBe(6);
+  });
+  it('the newest line still follows Width after being restyled in Adjust', () => {
+    const app = new App(() => {});
+    draw(app, 1);
+    app.setTool('adjust');
+    app.setStyle({ strokeWidth: 8 }, 1);
+    app.setTool('draw');
+    app.setStyle({ strokeWidth: 4 }, 1);
+    expect(app.state.drawing.curves[0].strokeWidth).toBe(4);
+  });
+  it('leaves the newest line alone when Auto-thin came on after it was drawn', () => {
+    const app = new App(() => {});
+    app.setStyle({ strokeWidth: 3 }, 1);
+    draw(app, 1);
+    app.setThin(true, 3);
+    expect(app.penStyle(1).strokeWidth).toBe(8);
+    app.setStyle({ strokeWidth: 6 }, 1);
+    expect(app.state.drawing.curves[0].strokeWidth).toBe(3);
+  });
+  it('the newest line follows several width changes in a row', () => {
+    const app = start();
+    draw(app, 3);
+    for (const w of [3, 4, 6]) app.setStyle({ strokeWidth: w }, 3);
+    expect(app.state.drawing.curves[0].strokeWidth).toBe(6);
+  });
+  it('leaves the newest line alone after thinning and switching off', () => {
+    const app = start();
+    draw(app, 1);
+    app.setThin(false, 3);
+    app.setStyle({ strokeWidth: 3 }, 3);
     expect(app.state.drawing.curves[0].strokeWidth).toBe(6);
   });
   it('keeps the current width when switched off', () => {

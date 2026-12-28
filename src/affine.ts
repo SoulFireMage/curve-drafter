@@ -20,6 +20,15 @@ export function rotate(degrees: number, about: Vec): Matrix {
   const [c, s] = [Math.cos(r), Math.sin(r)];
   return { a: c, b: s, c: -s, d: c, e: about.x - c * about.x + s * about.y, f: about.y - s * about.x - c * about.y };
 }
+/** Do `first`, then `next`. */
+export const compose = (first: Matrix, next: Matrix): Matrix => ({
+  a: next.a * first.a + next.c * first.b,
+  b: next.b * first.a + next.d * first.b,
+  c: next.a * first.c + next.c * first.d,
+  d: next.b * first.c + next.d * first.d,
+  e: next.a * first.e + next.c * first.f + next.e,
+  f: next.b * first.e + next.d * first.f + next.f,
+});
 export const flipAcross = (axis: 'x' | 'y', at: number): Matrix =>
   axis === 'x' ? { a: -1, b: 0, c: 0, d: 1, e: 2 * at, f: 0 } : { a: 1, b: 0, c: 0, d: -1, e: 0, f: 2 * at };
 

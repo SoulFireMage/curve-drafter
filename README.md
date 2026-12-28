@@ -18,7 +18,7 @@ The full specification is in [curve-drafter-brief.md](curve-drafter-brief.md). I
 - **Width** (0.1 to 48) and **Colour** for each line, and for new ones.
 - **Auto-thin:** the pen gets thinner as you zoom in, so it looks the same on screen. Lines already drawn never change.
 - **Symmetry:** draw one side and the other appears. The two stay linked: drag a node on either side and both change. Ends near the centre line meet it. **Mirror** can link an existing line, or separate the two sides.
-- **Move:** tap lines to pick them, or drag a box round them. Drag to move, use the corners to resize and the round handle to turn. **Duplicate**, **Mirror** (a mirrored copy, or a flip in place), **Join** two open lines, **Delete**.
+- **Move:** tap lines to pick them, or drag a box round them. Drag to move, use the corners to resize and the round handle to turn. **Clone** copies them, and tapping it again repeats the same move, turn and resize. **Mirror** (a mirrored copy, or a flip in place), **Join** two open lines, **Delete**.
 - **Lines:** a list, front line first, to rename, hide, lock and reorder. Names become ids in the SVG.
 - **Page:** a picture to trace over (never exported), a grid with optional snapping, and the page size.
 - **File:** autosaves in the browser, and saves and opens project files.

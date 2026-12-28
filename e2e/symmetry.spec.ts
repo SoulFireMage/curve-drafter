@@ -158,4 +158,14 @@ test('the lines list keeps the keyboard in place', async () => {
   await page.keyboard.press('Enter');
   await settle();
   await expect(page.locator('#line-list li button').nth(1)).toBeFocused();
+  // Moved to the top, its Up button no longer applies, but focus stays on the line.
+  await page.keyboard.press('Escape');
+  await penDrag([[mid[0] - 100, mid[1] + 90], [mid[0], mid[1] + 40], [mid[0] + 100, mid[1] + 90]]);
+  if (!(await page.locator('#lines-panel').isVisible())) await tool('Lines');
+  await page.locator('#line-list li').nth(1).locator('button').first().click();
+  const up = page.locator('#line-list').getByRole('button', { name: 'Up', exact: true });
+  await up.focus();
+  await page.keyboard.press('Enter');
+  await settle();
+  await expect(page.locator('#line-list li').first().locator('button').first()).toBeFocused();
 });

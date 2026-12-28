@@ -1,8 +1,8 @@
 // Application state and the actions on it. No DOM in here.
-import { type Axis, type Matrix, apply, turned, boxAround, centre, corners, flipAcross, footOn, move, reflection } from './affine';
+import { type Axis, type Matrix, apply, turned, boxAround, centre, compose, corners, flipAcross, footOn, move, reflection } from './affine';
 import { distToCubic } from './bezier';
 import { AXIS_SNAP_PX, DEFAULT_DETAIL, PAGE_HEIGHT, PAGE_WIDTH, STROKE_COLOUR, STROKE_WIDTH, WIDTHS } from './constants';
-import { addNode, closeCurve, deleteNode, hasFreeEnd, joinCurves, landOnAxis, liesOn, linked, openCurve, outlines, setNodeType, settle } from './edit';
+import { addNode, closeCurve, collapses, deleteNode, hasFreeEnd, joinCurves, landOnAxis, liesOn, linked, openCurve, outlines, setNodeType, settle } from './edit';
 import { fitStroke } from './fit';
 import { History } from './history';
 import {
@@ -54,9 +54,13 @@ export interface State {
   /**
    * Set while the selected curve is newly drawn: until it is reshaped or deselected, Detail refits it from the
    * original stroke, and Width and Colour apply to it. A straight line has no stroke to refit.
-   * `loose` once the pen's width has been set for finer work: Width then no longer applies to it.
+   * `axis` is the centre line it was drawn with, if symmetry was on.
+   * `pen` is the pen's width when the line was drawn, or last followed Width. `loose` once the pen has been set
+   * differently for finer work: Width then no longer applies to the line.
    */
-  readonly fresh: { readonly points: readonly Vec[] | null; readonly px: number; readonly detail: number; readonly loose?: boolean } | null;
+  readonly fresh: { readonly points: readonly Vec[] | null; readonly px: number; readonly detail: number; readonly axis?: Axis; readonly pen?: number; readonly loose?: boolean } | null;
+  /** The last clones made, and how each differs from what it was cloned from. Cloning them again repeats that step. */
+  readonly cloned: { readonly ids: readonly string[]; readonly step: Matrix } | null;
   /** For new lines. Kept here so that undoing a style change also puts the toolbar back. */
   readonly style: Style;
   /** Auto-thin: the zoom at which `style` is the true width. Zoomed in further, the pen thins to match. Null when off. */
@@ -70,12 +74,24 @@ const blank = (): State => ({
   picked: [],
   node: null,
   fresh: null,
+  cloned: null,
   style: { stroke: STROKE_COLOUR, strokeWidth: STROKE_WIDTH },
   thinFrom: null,
 });
 
 /** When meeting the centre line would flatten a line onto it, leave the line where it was instead. */
 const keepLinked = (c: Curve): Partial<Curve> => (c.mirror ? c : {});
+
+const sameIds = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id) => b.includes(id));
+
+/** "Wing", "Wing copy", "Wing copy 2"... Adds the name to those taken. */
+function copyName(name: string, taken: Set<string>): string {
+  const base = `${name.replace(/ copy( \d+)?$/, '')} copy`;
+  let out = base;
+  for (let n = 2; taken.has(out); n++) out = `${base} ${n}`;
+  taken.add(out);
+  return out;
+}
 
 /** The offered width closest to the one wanted, judged by proportion. */
 const nearestWidth = (w: number): number =>
@@ -181,7 +197,10 @@ export class App {
   /** One undo step. */
   private commit(change: Partial<State>): void {
     this.finish();
-    this.history.commit({ ...this.state, ...change });
+    const next = { ...this.state, ...change };
+    // Numbers are used again after a line is deleted, so a new line must not inherit an old clone's step.
+    const gone = next.cloned?.ids.some((id) => !next.drawing.curves.some((c) => c.id === id));
+    this.history.commit(gone ? { ...next, cloned: null } : next);
     this.changed();
   }
   private commitDrawing(change: Partial<Drawing>, more: Partial<State> = {}): void {
@@ -235,8 +254,6 @@ export class App {
   private addCurve(nodes: readonly CurveNode[], fresh: State['fresh'], px: number): void {
     const { drawing } = this.state;
     const axis = centreLine(drawing);
-    // A line lying along the centre line is its own reflection. Its handles count: an arc can start and end there.
-    const link = (c: Curve): Curve => (liesOn(axis, c) ? c : linked(c, axis, AXIS_SNAP_PX * px));
     const [n] = this.freeNumbers(1);
     const curve: Curve = {
       id: `curve-${n}`,
@@ -250,8 +267,8 @@ export class App {
       mirror: null,
     };
     const whole = nodes.length === 2 ? settle(curve, 0) : curve;
-    const curves = [...drawing.curves, drawing.symmetry.on ? link(whole) : whole];
-    this.commitDrawing({ curves }, { picked: [curve.id], node: null, fresh });
+    const curves = [...drawing.curves, drawing.symmetry.on ? linked(whole, axis, AXIS_SNAP_PX * px) : whole];
+    this.commitDrawing({ curves }, { picked: [curve.id], node: null, fresh: fresh && { ...fresh, pen: curve.strokeWidth, ...(drawing.symmetry.on ? { axis } : {}) } });
   }
 
   private freeNumbers(count: number): number[] {
@@ -271,7 +288,7 @@ export class App {
       const nodes = fitStroke(fresh.points, fresh.px, detail);
       this.preview = {
         ...this.state,
-        drawing: replaceCurve(drawing, curve.mirror ? { ...linked({ ...curve, nodes }, curve.mirror, AXIS_SNAP_PX * fresh.px), mirror: curve.mirror } : { ...curve, nodes }),
+        drawing: replaceCurve(drawing, fresh.axis ? linked({ ...curve, nodes }, fresh.axis, AXIS_SNAP_PX * fresh.px) : { ...curve, nodes }),
         node: null,
         fresh: { ...fresh, detail },
       };
@@ -350,7 +367,8 @@ export class App {
     const p = via ? apply(via, curve.nodes[i].p) : curve.nodes[i].p;
     const wasThere = isAxisEnd(curve, i);
     const to = add(p, by);
-    const meets = curve.mirror && isOpenEnd(curve, i) && this.ontoAxis(curve.mirror, to, px);
+    let meets = curve.mirror && isOpenEnd(curve, i) ? this.ontoAxis(curve.mirror, to, px) : null;
+    if (meets && !wasThere && collapses(curve, i, to, meets, AXIS_SNAP_PX * px)) meets = null;
     const seen = sub(meets || snapTo(grid, to), p);
     const step = via ? turned(via, seen) : seen;
     if (step.x === 0 && step.y === 0) this.cancel();
@@ -414,6 +432,11 @@ export class App {
     const { style, thinFrom } = this.state;
     return thinFrom === null ? style : { ...style, strokeWidth: nearestWidth((style.strokeWidth * thinFrom) / zoom) };
   }
+  /** Whether Auto-thin has changed the pen since the newest line was drawn. */
+  private thinned(zoom: number): boolean {
+    const { fresh } = this.state;
+    return !!fresh && this.penStyle(zoom).strokeWidth !== fresh.pen;
+  }
   /** Auto-thin keeps the pen the same thickness on screen as you zoom. Lines already drawn never change. */
   setThin(on: boolean, zoom: number): void {
     this.finish();
@@ -424,15 +447,15 @@ export class App {
     this.finish();
     const { state } = this;
     const chosen = this.styling;
-    const pen = this.penStyle(zoom);
     // Choosing a width says what it should be at this zoom.
     const rescale = !chosen.length && change.strokeWidth !== undefined && state.thinFrom !== null;
     const style = chosen.length ? state.style : { ...state.style, ...change };
     const thinFrom = rescale ? zoom : state.thinFrom;
     // The newest line follows, unless zooming has since changed the pen: then the new width isn't meant for it.
-    const newest = state.fresh && this.curve;
-    const follows = newest && (change.strokeWidth === undefined || (!state.fresh.loose && newest.strokeWidth === pen.strokeWidth));
-    const fresh = newest && !follows ? { ...state.fresh, loose: true } : state.fresh;
+    const newest = chosen.length || !state.fresh ? null : this.curve;
+    const follows = newest && (change.strokeWidth === undefined || !(state.fresh!.loose || this.thinned(zoom)));
+    let { fresh } = state;
+    if (fresh && newest) fresh = follows ? { ...fresh, pen: change.strokeWidth ?? fresh.pen } : { ...fresh, loose: true };
     const targets = new Set(chosen.length ? chosen : follows ? [newest] : []);
     let any = false;
     const curves = state.drawing.curves.map((c) => {
@@ -441,7 +464,7 @@ export class App {
       any = true;
       return next;
     });
-    if (any) this.commit({ style, thinFrom, drawing: { ...state.drawing, curves } });
+    if (any) this.commit({ style, thinFrom, fresh, drawing: { ...state.drawing, curves } });
     else this.history.replace({ ...state, style, thinFrom, fresh });
     this.changed();
   }
@@ -470,7 +493,7 @@ export class App {
     }
     const base = this.history.present;
     this.motion = m;
-    this.preview = { ...base, drawing: this.transformed(base, m), fresh: null };
+    this.preview = { ...base, drawing: this.transformed(base, m), fresh: null, cloned: this.stepAfter(base, m) };
     this.changed();
   }
   private transformed({ drawing, picked }: State, m: Matrix): Drawing {
@@ -485,7 +508,8 @@ export class App {
     this.finish();
     const box = this.pickedBox;
     if (!box || this.referencePicked) return;
-    this.commit({ drawing: this.transformed(this.state, flipAcross(axis, centre(box)[axis])), fresh: null });
+    const m = flipAcross(axis, centre(box)[axis]);
+    this.commit({ drawing: this.transformed(this.state, m), fresh: null, cloned: this.stepAfter(this.state, m) });
   }
   /** A mirrored copy against one edge of what is picked, so half a hull becomes a whole one. */
   mirrorCopy(side: Side): void {
@@ -495,8 +519,25 @@ export class App {
     const edge = { left: box.x0, right: box.x1, above: box.y0, below: box.y1 }[side];
     this.copyPicked(flipAcross(side === 'left' || side === 'right' ? 'x' : 'y', edge), true);
   }
-  duplicate(offset: number): void {
-    this.copyPicked(move({ x: offset, y: offset }), false);
+  /** Whether Clone would repeat the last step, rather than start with a small offset. */
+  get repeats(): boolean {
+    const { cloned, picked } = this.state;
+    return !!cloned && sameIds(cloned.ids, picked);
+  }
+  /**
+   * Copy the picked lines and pick the copies, ready to move. Cloning a clone repeats whatever was done to it since,
+   * so one placed by hand becomes an evenly stepped row, fan or spiral.
+   */
+  clone(offset: number): void {
+    this.finish();
+    if (!this.pickedCurves.length) return;
+    if (this.tool !== 'move') this.setTool('move');
+    const step = this.repeats ? this.state.cloned!.step : move({ x: offset, y: offset });
+    this.copyPicked(step, false);
+  }
+  /** Moving fresh clones changes the step that the next one repeats. */
+  private stepAfter({ cloned, picked }: State, m: Matrix): State['cloned'] {
+    return cloned && sameIds(cloned.ids, picked) ? { ...cloned, step: compose(cloned.step, m) } : cloned;
   }
   /** Copies go on top. `both` keeps the originals picked too, ready to be moved or joined together. */
   private copyPicked(m: Matrix, both: boolean): void {
@@ -505,9 +546,15 @@ export class App {
     const originals = this.pickedCurves;
     if (!originals.length) return;
     const numbers = this.freeNumbers(originals.length);
-    const copies = originals.map((c, i) => ({ ...transformCurve(c, m), id: `curve-${numbers[i]}`, name: `${c.name} copy` }));
+    const names = new Set(drawing.curves.map((c) => c.name));
+    const copies = originals.map((c, i) => ({ ...transformCurve(c, m), id: `curve-${numbers[i]}`, name: copyName(c.name, names) }));
     const ids = copies.map((c) => c.id);
-    this.commitDrawing({ curves: [...drawing.curves, ...copies] }, { picked: both ? [...picked, ...ids] : ids, node: null, fresh: null });
+    this.commitDrawing({ curves: [...drawing.curves, ...copies] }, {
+      picked: both ? [...picked, ...ids] : ids,
+      node: null,
+      fresh: null,
+      cloned: both ? null : { ids, step: m },
+    });
   }
 
   /** Two open lines, both ordinary or both symmetrical about the same centre line. */
@@ -524,7 +571,7 @@ export class App {
     const [a, b] = this.pickedCurves;
     const joined = joinCurves(a, b, reach);
     const curves = this.state.drawing.curves.filter((c) => c !== b).map((c) => (c === a ? joined : c));
-    this.commitDrawing({ curves }, { picked: [a.id], node: null, fresh: null });
+    this.commitDrawing({ curves }, { picked: [a.id], node: null, fresh: null, cloned: null });
   }
   /** Give picked lines a linked reflection in the centre line. */
   link(px: number): void {

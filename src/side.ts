@@ -119,7 +119,10 @@ export function sidePanels(app: App, tapped: () => void): () => void {
     list.replaceChildren(...front.map((c, i) => lineRow(c, i === 0, i === front.length - 1, ids.has(c.id))));
     if (place) {
       const li = [...list.children].find((x) => (x as HTMLElement).dataset.id === place.id);
-      li?.querySelectorAll('button')[place.at]?.focus({ preventScroll: true });
+      const buttons = [...(li?.querySelectorAll('button') ?? [])];
+      // The same button, unless it no longer applies: a line now at the top can't go further up.
+      const again = buttons[place.at]?.disabled ? buttons[0] : buttons[place.at];
+      again?.focus({ preventScroll: true });
     }
     $('#lines-panel').scrollTop = scrollTop;
     $('#no-lines').hidden = front.length > 0;

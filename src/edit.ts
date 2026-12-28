@@ -74,16 +74,20 @@ function squared(axis: Axis, n: CurveNode, side: 'hIn' | 'hOut'): CurveNode {
   return { ...n, [side]: add(n.p, mul(unit(flat), dist(n.p, n[side]))) };
 }
 
+/** Whether a tiny tick beside the centre line would be squashed to almost nothing if its end `i` went from `p` to `foot`. */
+export function collapses(c: Curve, i: number, p: Vec, foot: Vec, reach: number): boolean {
+  const other = c.nodes[i === 0 ? c.nodes.length - 1 : 0].p;
+  const tiny = onAxis(c.mirror!, other) && c.nodes.every((m, j) => j === i || dist(m.p, foot) <= 2 * reach);
+  return tiny && dist(other, foot) < dist(other, p) / 2;
+}
+
 /** If an end of a symmetrical line is within `reach` of the centre line, put it exactly there, to meet its reflection. */
 export function landOnAxis(c: Curve, i: number, reach: number, wasThere = false): Curve {
   if (!c.mirror || !isOpenEnd(c, i)) return c;
   const n = c.nodes[i];
   const foot = footOn(c.mirror, n.p);
   if (dist(foot, n.p) > reach) return c;
-  // A tiny tick beside the centre line would collapse if both its ends landed.
-  const other = c.nodes[i === 0 ? c.nodes.length - 1 : 0].p;
-  const tiny = onAxis(c.mirror, other) && c.nodes.every((m) => dist(m.p, foot) <= 2 * reach);
-  if (!wasThere && tiny && dist(other, foot) < dist(other, n.p) / 2) return c;
+  if (!wasThere && collapses(c, i, n.p, foot, reach)) return c;
   const by = sub(foot, n.p);
   const landed: CurveNode = { ...n, p: foot, hIn: add(n.hIn, by), hOut: add(n.hOut, by) };
   const put = (node: CurveNode): Curve => settle({ ...c, nodes: c.nodes.map((m, j) => (j === i ? node : m)) }, i);
