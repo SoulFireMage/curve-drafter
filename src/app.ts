@@ -153,7 +153,15 @@ export class App {
     const ids = new Set(this.state.picked);
     return this.state.drawing.curves.filter((c) => ids.has(c.id));
   }
-  readonly canEdit = (c: Curve): boolean => isEditable(this.state.drawing, c);
+  /** Whether the pen picks lines on every open layer, or only on the current one, so that others can't get in its way. */
+  allLayers = false;
+  private inReach(d: Drawing, c: Curve): boolean {
+    return isEditable(d, c) && (this.allLayers || c.layer === d.layer);
+  }
+  readonly canEdit = (c: Curve): boolean => this.inReach(this.state.drawing, c);
+  get anyEditable(): boolean {
+    return this.state.drawing.curves.some(this.canEdit);
+  }
   get referencePicked(): boolean {
     return this.state.picked[0] === REFERENCE;
   }
@@ -175,9 +183,18 @@ export class App {
     this.changed();
   }
 
-  /** Only Move works on several lines, or on the picture. */
+  /** Only Move works on several lines, or on the picture. Nothing works on lines the pen can't pick. */
   private limitPicks(): void {
-    if (this.tool !== 'move' && (this.state.picked.length > 1 || this.referencePicked)) this.pick([]);
+    const { picked, drawing } = this.state;
+    const can = new Set(drawing.curves.filter(this.canEdit).map((c) => c.id));
+    if (this.joining && !this.anyFreeEnd) this.joining = null;
+    if (this.joining?.first && !can.has(this.joining.first.id)) this.joining = { first: null };
+    if (this.tool !== 'move' && (picked.length > 1 || this.referencePicked)) {
+      this.pick([]);
+      return;
+    }
+    const keep = picked.filter((id) => id === REFERENCE || can.has(id));
+    if (keep.length < picked.length) this.pick(keep, this.settledHalves());
   }
 
   // Undo ---------------------------------------------------------------------------------------------
@@ -803,7 +820,7 @@ export class App {
   private commitPickable(change: Partial<Drawing>): void {
     const { state } = this;
     const after = { ...state.drawing, ...change };
-    const can = new Set(after.curves.filter((c) => isEditable(after, c)).map((c) => c.id));
+    const can = new Set(after.curves.filter((c) => this.inReach(after, c)).map((c) => c.id));
     const picked = state.picked.filter((x) => x === REFERENCE || can.has(x));
     const same = picked.length === state.picked.length;
     this.commitDrawing(change, same ? {} : { picked, halves: this.settledHalves(), node: null, fresh: null });
@@ -826,7 +843,21 @@ export class App {
     const now = this.history.present;
     if (now.drawing.layer === layer || !isOpenLayer(now.drawing.layers[layer])) return;
     this.history.replace({ ...now, drawing: { ...now.drawing, layer } });
+    this.limitPicks();
     this.changed();
+  }
+  setAllLayers(on: boolean): void {
+    this.finish();
+    this.allLayers = on;
+    this.limitPicks();
+    this.changed();
+  }
+  /** Select a line chosen by name, going to its layer if the pen couldn't pick it from this one. */
+  selectNamed(id: string): void {
+    const c = this.state.drawing.curves.find((x) => x.id === id);
+    if (!c || !isEditable(this.state.drawing, c)) return;
+    if (!this.canEdit(c)) this.chooseLayer(c.layer);
+    this.select(id);
   }
   /** The last layer that can be drawn on has to stay that way. */
   canClose(layer: number): boolean {
@@ -845,17 +876,16 @@ export class App {
     this.setTool('move');
     this.pick(this.state.drawing.curves.filter((c) => c.layer === layer && this.canEdit(c)).map((c) => c.id));
   }
-  /** Whether any picked line is on another layer. */
-  get canBringHere(): boolean {
-    return this.pickedCurves.some((c) => c.layer !== this.state.drawing.layer);
+  /** Whether any picked line could move to this layer. */
+  canBringTo(layer: number): boolean {
+    return isOpenLayer(this.state.drawing.layers[layer]) && this.pickedCurves.some((c) => c.layer !== layer);
   }
-  /** Move the picked lines onto the layer being drawn on. They stay picked. */
-  bringHere(): void {
+  /** Move the picked lines to a layer. They stay picked if the pen can still pick them there. */
+  bringTo(layer: number): void {
     this.finish();
-    if (!this.canBringHere) return;
+    if (!this.canBringTo(layer)) return;
     const { drawing, picked } = this.state;
-    const { layer } = drawing;
-    this.commitDrawing({ curves: drawing.curves.map((c) => (picked.includes(c.id) ? { ...c, layer } : c)) });
+    this.commitPickable({ curves: drawing.curves.map((c) => (picked.includes(c.id) ? { ...c, layer } : c)) });
   }
 
   // The page -----------------------------------------------------------------------------------------

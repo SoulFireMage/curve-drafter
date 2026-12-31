@@ -65,7 +65,8 @@ button svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentC
 #tools, #options, .group { display: flex; align-items: center; gap: 8px; }
 #options { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; min-height: 52px; justify-content: space-between; } /* wraps only as a last resort: the drawing moves when it does */
 #options button { padding: 0 11px; }
-#options .for-adjust button { padding: 0 9px; }
+#options .for-adjust button { padding: 0 6px; }
+#app[data-tool='adjust'] #options .group:not(.pair) { gap: 6px; }
 #app:not([data-tool='adjust']) .for-adjust, #app:not([data-tool='move']) .for-move, #app:not([data-tool='draw']) .for-draw, #app[data-tool='adjust'] .for-pen, #app[data-tool='move'] .for-pen { display: none; }
 #app[data-tool='line'] #options { justify-content: flex-end; }
 /* On a wide screen everything fits on one row, leaving more height for the drawing. */
@@ -179,7 +180,9 @@ dialog input[type='number'] { width: 120px; }
 .rows h3 { margin: 14px 0 4px; }
 #layers .current { background: #e4edff; }
 #layers .current .name { color: #143f94; font-weight: 700; }
-#layer-name { max-width: 6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Two short lines, as the row is nearly full. */
+#layer-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 4em; overflow: hidden; overflow-wrap: anywhere; white-space: normal; font-size: 14px; line-height: 1.2; }
+#app:not([data-tool='draw']):not([data-tool='line']) #layer { padding: 0 7px; }
 button[aria-expanded='true'] { background: #e4edff; border-color: var(--accent); }
 button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
 .warning { padding: 10px 14px; border-radius: 10px; background: #fff3d6; color: #6b4600; }

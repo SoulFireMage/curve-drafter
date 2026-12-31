@@ -43,6 +43,7 @@
           <button type="button" role="menuitemradio" data-layer="2"></button>
           <button type="button" role="menuitemradio" data-layer="1"></button>
           <button type="button" role="menuitemradio" data-layer="0"></button>
+          <button type="button" role="menuitemradio" id="all-layers" data-layer="all">All layers</button>
         </div>
         <div id="mirror-menu" class="popup menu" role="menu" hidden>
           <button type="button" role="menuitem" data-copy="right">Mirrored copy, right</button>
@@ -133,10 +134,10 @@
           <div id="detail-row" class="for-draw slider-row"><label for="detail">Detail</label><div class="track" id="track"><input id="detail" type="range" min="0" max="100" value="50" /></div></div>
           <div class="group for-pen">
             <button type="button" id="auto-thin" aria-pressed="false">Auto-thin</button>
-            <button type="button" id="layer"><span id="layer-name"></span></button>
             <button type="button" id="symmetry" aria-pressed="false">Symmetry</button>
           </div>
           <div class="group">
+            <button type="button" id="layer"><span id="layer-name"></span></button>
             <button type="button" id="colour" aria-label="Colour"><span id="swatch"></span></button>
             <button type="button" id="thinner" aria-label="Thinner">&minus;</button>
             <div id="width"><span>Width</span><b id="width-value">3</b></div>
