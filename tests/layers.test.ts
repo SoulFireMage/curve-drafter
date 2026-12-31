@@ -9,6 +9,7 @@ const layersOf = (app: App) => app.state.drawing.curves.map((c) => [c.id, c.laye
 /** One line on each layer, drawn front layer first. */
 function three() {
   const app = make();
+  app.allLayers = true;
   const ids: string[] = [];
   for (const l of [2, 1, 0]) {
     app.chooseLayer(l);
@@ -81,14 +82,86 @@ describe('layers', () => {
     app.setTool('move');
     app.pick([ids[0], ids[1]]);
     app.chooseLayer(2);
-    app.bringHere();
+    app.bringTo(2);
     expect(layersOf(app)).toEqual([[ids[0], 2], [ids[1], 2], [ids[2], 2]]); // still in the same order, front to back
     expect(app.state.picked).toEqual([ids[0], ids[1]]);
-    expect(app.canBringHere).toBe(false);
+    expect(app.canBringTo(2)).toBe(false);
     app.undo();
     expect(layersOf(app)).toEqual([[ids[0], 0], [ids[1], 1], [ids[2], 2]]);
     app.pickLayer(1);
     expect(app.state.picked).toEqual([ids[1]]);
+  });
+
+  it('picks only from the current layer unless told to use them all', () => {
+    const { app, ids } = three();
+    app.setStyle({ strokeWidth: 40 }, 1); // on ids[0], the last drawn
+    app.chooseLayer(1);
+    const fine = at(app, 105); // lying on the thick line
+    app.chooseLayer(0);
+    const near = { x: 200, y: 101 };
+    const everything = { x0: 0, y0: 0, x1: 1000, y1: 1000 };
+    app.setAllLayers(false);
+    app.chooseLayer(1);
+    app.setTool('adjust');
+    expect(app.curveNear(near, 10)).toBe(fine);
+    app.toggleJoining();
+    expect(new Set(app.joinTargets.map((e) => e.id))).toEqual(new Set([ids[1], fine]));
+    app.setTool('move');
+    app.pickInside(everything);
+    expect(app.state.picked).toEqual([ids[1], fine]);
+    app.pick([]);
+    app.pickAll();
+    expect(app.state.picked).toEqual([ids[1], fine]);
+    expect(app.allPicked).toBe(true);
+    app.setAllLayers(true);
+    app.pick([]);
+    app.pickAll();
+    expect(app.state.picked).toHaveLength(4);
+    app.setAllLayers(false);
+    expect(app.state.picked).toEqual([ids[1], fine]);
+    app.chooseLayer(2);
+    expect(app.state.picked).toEqual([]);
+  });
+
+  it('never leaves a line picked, or half joined, that the pen could not pick', () => {
+    const app = make();
+    const hull = at(app, 100);
+    app.setTool('adjust');
+    app.select(hull);
+    app.deletePicked();
+    app.chooseLayer(1);
+    app.undo(); // the line comes back, and was selected at the time
+    expect(app.state.drawing.curves).toHaveLength(1);
+    expect(app.state.drawing.layer).toBe(1);
+    expect(app.curveId).toBeNull();
+
+    at(app, 200);
+    app.chooseLayer(0);
+    app.select(hull, 0);
+    app.toggleJoining();
+    expect(app.joining!.first).not.toBeNull();
+    app.chooseLayer(1);
+    expect(app.joining!.first).toBeNull();
+    app.chooseLayer(2); // with no ends to join, Join couldn't be turned off again
+    expect(app.joining).toBeNull();
+
+    app.selectNamed(hull); // from the list of lines
+    expect([app.curveId, app.state.drawing.layer]).toEqual([hull, 0]);
+  });
+
+  it('sends picked lines straight to another layer, out of the way', () => {
+    const app = make();
+    const [a, b] = [at(app, 100), at(app, 200)];
+    app.setTool('move');
+    app.pick([b]);
+    app.bringTo(1);
+    expect(layersOf(app)).toEqual([[a, 0], [b, 1]]);
+    expect([app.state.drawing.layer, app.state.picked]).toEqual([0, []]);
+    app.undo();
+    expect(layersOf(app)).toEqual([[a, 0], [b, 0]]);
+    app.changeLayer(2, { locked: true });
+    app.pick([a]);
+    expect(app.canBringTo(2)).toBe(false);
   });
 
   it('reorders only within a layer', () => {
@@ -143,6 +216,7 @@ describe('layers', () => {
 
   it('keeps the chosen half of a symmetrical line when another layer closes', () => {
     const app = make();
+    app.allLayers = true;
     const other = at(app, 300);
     app.chooseLayer(1);
     app.setSymmetry({ on: true });

@@ -89,13 +89,17 @@ export function sidePanels(app: App, tapped: () => void): () => void {
     lock.disabled = !layer.locked && !app.canClose(i);
     main.append(name, hide, lock);
     li.append(main);
+    const bring = make('Move here', () => app.bringTo(i), { 'aria-label': `Move here, to ${layer.name}` });
     if (current) {
       const more = document.createElement('div');
       const pick = make('Pick lines', () => app.pickLayer(i));
-      const bring = make('Move here', () => app.bringHere());
       pick.disabled = !drawing.curves.some((c) => c.layer === i && app.canEdit(c));
-      bring.disabled = !app.canBringHere;
+      bring.disabled = !app.canBringTo(i);
       more.append(make('Rename', () => rename(layer.name, i), { 'aria-label': `Rename ${layer.name}` }), pick, bring);
+      li.append(more);
+    } else if (app.canBringTo(i)) {
+      const more = document.createElement('div');
+      more.append(bring);
       li.append(more);
     }
     return li;
@@ -108,7 +112,7 @@ export function sidePanels(app: App, tapped: () => void): () => void {
     const main = document.createElement('div');
     const name = make(c.name, () => {
       row = c.id;
-      if (app.canEdit(c)) app.select(c.id);
+      app.selectNamed(c.id);
       refresh();
     }, { class: 'name' });
     const dot = document.createElement('i');

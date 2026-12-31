@@ -48,6 +48,12 @@ const app = new App(() => {
   redraw();
   changedSinceSave();
 });
+const ALL_LAYERS = 'curve-drafter-all-layers';
+try {
+  app.allLayers = localStorage.getItem(ALL_LAYERS) === 'yes';
+} catch {
+  // Blocked: the choice lasts until the page closes.
+}
 const renderer = new Renderer(svg, app);
 
 let queued = false;
@@ -111,7 +117,7 @@ function showControls(): void {
 
   const lines = app.pickedCurves.length;
   button('#pick-all').textContent = app.allPicked ? 'Pick none' : 'Pick all';
-  button('#pick-all').disabled = !state.drawing.curves.length;
+  button('#pick-all').disabled = !app.anyEditable;
   button('#clone-line').disabled = !curve;
   button('#join-ends').disabled = !app.anyFreeEnd;
   button('#join-ends').setAttribute('aria-pressed', String(!!app.joining));
@@ -125,13 +131,18 @@ function showControls(): void {
   button('#auto-thin').setAttribute('aria-pressed', String(state.thinFrom !== null));
   button('#symmetry').setAttribute('aria-pressed', String(state.drawing.symmetry.on));
   const { layers, layer } = state.drawing;
-  $('#layer-name').textContent = layers[layer].name;
-  button('#layer').setAttribute('aria-label', `Drawing on ${layers[layer].name}`);
-  for (const b of layerMenu.querySelectorAll('button')) {
+  // Adjust and Move can work on every layer at once. New lines always go on one.
+  const picking = tool === 'adjust' || tool === 'move';
+  const all = picking && app.allLayers;
+  $('#layer-name').textContent = all ? 'All layers' : layers[layer].name;
+  button('#layer').setAttribute('aria-label', all ? 'Picking from All layers' : `${picking ? 'Picking from' : 'Drawing on'} ${layers[layer].name}`);
+  button('#all-layers').hidden = !picking;
+  button('#all-layers').setAttribute('aria-checked', String(all));
+  for (const b of layerMenu.querySelectorAll<HTMLButtonElement>('button:not(#all-layers)')) {
     const i = Number(b.dataset.layer);
     b.textContent = layers[i].name + (!layers[i].visible ? ' (hidden)' : layers[i].locked ? ' (locked)' : '');
     b.disabled = !isOpenLayer(layers[i]);
-    b.setAttribute('aria-checked', String(i === layer));
+    b.setAttribute('aria-checked', String(i === layer && !all));
   }
   button('#delete-picked').disabled = !state.picked.length;
 
@@ -149,6 +160,11 @@ function showControls(): void {
 function hintText(): string {
   const { drawing, picked, node, fresh } = app.state;
   const { tool, curve, curveId } = app;
+  /** Said when the layer in use is why a line can't be picked. */
+  const elsewhere = !app.allLayers && drawing.curves.some((c) => c.layer !== drawing.layer);
+  const { name } = drawing.layers[drawing.layer];
+  const layerName = name.length > 24 ? 'this layer' : name;
+  const nothingHere = `Nothing to pick on ${layerName}. Tap its button below to change layer.`;
   if (tool === 'draw') {
     if (drawing.symmetry.on && !fresh) return 'Symmetry is on. Draw one side and the other appears.';
     if (!drawing.curves.length) return 'Draw a line with the pen. Fingers move, zoom and turn the page.';
@@ -157,12 +173,14 @@ function hintText(): string {
   if (tool === 'line') return fresh ? 'Tap Adjust to add nodes and pull it into shape.' : 'Drag out a straight line with the pen.';
   if (tool === 'move') {
     if (app.referencePicked) return 'Drag the picture into place. When it is right, lock it under Page.';
+    if (!picked.length && elsewhere) return app.anyEditable ? `Tap lines on ${layerName} to pick them, or drag a box round them.` : nothingHere;
     if (!picked.length) return drawing.curves.length ? 'Tap lines to pick them, or drag a box round them.' : 'Nothing to move yet. Tap Draw first.';
     if (app.repeats) return 'Put the clone where you want it. Clone again repeats the same step.';
     if (app.matched) return 'Both sides move to match. Turn off Keep centred to move them together.';
     return app.canJoin ? 'Drag to move, or tap Join to make these one line.' : 'Drag to move. Corners resize, and the round handle turns.';
   }
   if (app.joining) return app.joining.first ? 'Now tap the end to join it to. A straight side fills any gap.' : 'Tap an end of a line, then the end to join it to.';
+  if (!curveId && elsewhere) return app.anyEditable ? `Tap a line on ${layerName} to show its nodes.` : nothingHere;
   if (!curveId) return drawing.curves.length ? 'Tap a line to show its nodes.' : 'Nothing to adjust yet. Tap Draw first.';
   if (curve?.mirror && node === null) return 'Drag a node on either side, and the other side follows.';
   if (node === null) return 'Drag a node to move it, or tap the line to add one.';
@@ -353,7 +371,15 @@ layerMenu.addEventListener('click', (e) => {
   const b = (e.target as Element).closest('button');
   if (!b) return;
   dismiss();
-  app.chooseLayer(Number(b.dataset.layer));
+  const all = b.id === 'all-layers';
+  if (!all) app.chooseLayer(Number(b.dataset.layer));
+  if (app.tool !== 'adjust' && app.tool !== 'move') return;
+  app.setAllLayers(all);
+  try {
+    localStorage.setItem(ALL_LAYERS, all ? 'yes' : 'no');
+  } catch {
+    // As above.
+  }
 });
 mirrorMenu.addEventListener('click', (e) => {
   const b = (e.target as Element).closest('button');
