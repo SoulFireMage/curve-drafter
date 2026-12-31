@@ -20,7 +20,7 @@ The full specification is in [curve-drafter-brief.md](curve-drafter-brief.md). I
 - **Auto-thin:** the pen gets thinner as you zoom in, so it looks the same on screen. Lines already drawn never change.
 - **Symmetry:** draw one side and the other appears. The two stay linked: drag a node on either side and both change. Ends near the centre line meet it. **Mirror** can link an existing line, or separate the two sides. In Move, the half under the pen leads and the other matches it; turn off **Keep centred** to move both together. Sides that meet in the middle always move as one.
 - **Move:** tap lines to pick them, or drag a box round them. Drag to move, use the corners to resize and the round handle to turn. **Clone** copies them, and tapping it again repeats the same move, turn and resize. **Mirror** (a mirrored copy, or a flip in place), **Join** two open lines, **Delete**.
-- **Lines:** a list, front line first, to rename, hide, lock and reorder. Names become ids in the SVG.
+- **Layers:** three, each of which can be renamed, hidden or locked. New lines go on the current layer, shown beside **Symmetry**. The pen picks lines on any layer that is shown and unlocked. Below them is every line, front first, to rename, hide, lock and reorder within its layer. Names become ids in the SVG, with a group for each layer.
 - **Page:** a picture to trace over (never exported), a grid with optional snapping, and the page size.
 - **File:** autosaves in the browser, and saves and opens project files.
 - **Export:** PNG or JPEG at a chosen size, with a warning when thin lines would look faint and an option to keep them visible, or SVG with named paths.
@@ -41,7 +41,7 @@ Every threshold (drag distance, grab radius, hook length, corner sharpness, fit 
 - `input`: pen, touch and mouse. `render`: the drawing on screen. `raster`: PNG and JPEG.
 - `storage`, `autosave`: IndexedDB. `pictures`: reference pictures.
 - `offline`, `worker.js`: the offline copy and updates. The build writes `sw.mjs` with a fingerprint of every file, so a half-published version is never used.
-- `frame`: the Move tool's frame. `panels`: File and Export. `side`: Lines and Page. `slider`: pen-friendly sliders. `main`: wiring.
+- `frame`: the Move tool's frame. `panels`: File and Export. `side`: Layers and Page. `slider`: pen-friendly sliders. `main`: wiring.
 
 No runtime dependencies. Paper.js, bezier-js and fit-curve were considered; the fitting needed here is one short file, and it needed its own corner detection and hook trimming, so a library would have added more than it saved.
 

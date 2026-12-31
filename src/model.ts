@@ -26,6 +26,8 @@ export interface Curve {
   readonly strokeWidth: number;
   readonly visible: boolean;
   readonly locked: boolean;
+  /** Which of the drawing's layers it is on, counting from 0 at the back. */
+  readonly layer: number;
   /**
    * Set for a symmetrical line. The nodes describe one side, and the other is always their reflection in this centre
    * line, so a change to either side is a change to both.
@@ -68,15 +70,36 @@ export interface Symmetry {
 }
 export const NO_SYMMETRY: Symmetry = { on: false, axis: 'x', at: null };
 
+export interface Layer {
+  readonly name: string;
+  readonly visible: boolean;
+  readonly locked: boolean;
+}
+/** Every drawing has these three, back first. */
+export const LAYERS: readonly Layer[] = [1, 2, 3].map((n) => ({ name: `Layer ${n}`, visible: true, locked: false }));
+
 export interface Drawing {
   readonly name: string;
   readonly width: number;
   readonly height: number;
+  /** Back to front. Lines on a lower layer always come before those on a higher one. */
   readonly curves: readonly Curve[];
+  readonly layers: readonly Layer[];
+  /** The layer new lines go on. It is never hidden or locked, so a new line can't vanish. */
+  readonly layer: number;
   readonly reference: Reference | null;
   readonly grid: Grid;
   readonly symmetry: Symmetry;
 }
+
+export const isOpenLayer = (l: Layer): boolean => l.visible && !l.locked;
+/** Lines that can be seen: neither they nor their layer are hidden. */
+export const isShown = (d: Drawing, c: Curve): boolean => c.visible && d.layers[c.layer].visible;
+/** Lines the pen can pick and change. */
+export const isEditable = (d: Drawing, c: Curve): boolean => c.visible && !c.locked && isOpenLayer(d.layers[c.layer]);
+/** Lines sorted by layer, otherwise in the order given. */
+export const inLayers = (curves: readonly Curve[]): readonly Curve[] =>
+  curves.some((c, i) => i > 0 && c.layer < curves[i - 1].layer) ? [...curves].sort((a, b) => a.layer - b.layer) : curves;
 
 export type HandleSide = 'hIn' | 'hOut';
 

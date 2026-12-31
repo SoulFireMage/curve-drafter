@@ -1,5 +1,5 @@
 import { type Area, exportBox, pixelSize } from './export';
-import { type Drawing, fullPath } from './model';
+import { type Drawing, fullPath, isShown } from './model';
 
 export interface PictureOptions {
   readonly type: 'image/png' | 'image/jpeg';
@@ -28,7 +28,7 @@ export async function toPicture(d: Drawing, o: PictureOptions): Promise<Blob> {
   g.lineCap = 'round';
   g.lineJoin = 'round';
   for (const c of d.curves) {
-    if (!c.visible) continue;
+    if (!isShown(d, c)) continue;
     g.strokeStyle = c.stroke;
     g.lineWidth = Math.max(c.strokeWidth, (o.thinnest ?? 0) / scale);
     g.stroke(new Path2D(fullPath(c)));

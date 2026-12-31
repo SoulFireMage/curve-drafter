@@ -19,7 +19,7 @@ const wave = (jitter = 0): Vec[] => {
 const circle = (r: number): Vec[] =>
   Array.from({ length: 120 }, (_, i) => ({ x: r * Math.cos(i / 20), y: r * Math.sin(i / 20) }));
 const asCurve = (nodes: Curve['nodes'], closed = false): Curve => ({
-  id: 'c', name: 'c', curveType: 'bezier', nodes, closed, stroke: '#000', strokeWidth: 1, visible: true, locked: false, mirror: null,
+  id: 'c', name: 'c', curveType: 'bezier', nodes, closed, stroke: '#000', strokeWidth: 1, visible: true, locked: false, layer: 0, mirror: null,
 });
 const worst = (points: Vec[], c: Curve): number =>
   Math.max(...points.map((p) => Math.min(...segments(c).map((s) => distToCubic(p, s, 200)))));

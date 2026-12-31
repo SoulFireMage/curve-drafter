@@ -1,7 +1,7 @@
 // The two panels that sit beside the drawing: the list of lines, and the page with its picture and grid.
 import type { App } from './app';
 import { GRID_SIZES } from './constants';
-import { type Curve, REFERENCE } from './model';
+import { type Curve, REFERENCE, isOpenLayer, isShown } from './model';
 import { panel } from './panels';
 import { addPicture, pictureUrl } from './pictures';
 import { bindSlider } from './slider';
@@ -34,13 +34,14 @@ export function sidePanels(app: App, tapped: () => void): () => void {
       tapped();
       app.finish();
       open(side.hidden ? side : null);
-      if (!side.hidden) $('#line-list .chosen, #page-panel h2').scrollIntoView?.({ block: 'nearest' });
+      if (!side.hidden) (side.querySelector('.chosen') ?? side.querySelector('h2'))?.scrollIntoView?.({ block: 'nearest' });
     });
     side.querySelector('[data-shut]')!.addEventListener('click', () => open(null));
     side.addEventListener('pointerdown', tapped);
   }
 
-  // Lines
+  // Layers and their lines
+  const layerRows = $('#layers');
   const list = $('#line-list');
   const renaming = panel('#rename-panel');
   const nameBox = $<HTMLInputElement>('#line-name');
@@ -48,6 +49,8 @@ export function sidePanels(app: App, tapped: () => void): () => void {
   let row: string | null = null;
   let lastSelected: string | null = null;
   let shown = '';
+  /** The layer being renamed, or null when it is a line. */
+  let layerNamed: number | null = null;
 
   nameBox.addEventListener('keydown', (e) => {
     if (e.key !== 'Enter') return;
@@ -56,17 +59,56 @@ export function sidePanels(app: App, tapped: () => void): () => void {
   });
   renaming.addEventListener('close', () => {
     const name = nameBox.value.trim();
-    if (row && name && name !== app.committed.curves.find((c) => c.id === row)?.name) app.changeCurve(row, { name });
+    if (layerNamed !== null) {
+      if (name && name !== app.committed.layers[layerNamed].name) app.changeLayer(layerNamed, { name });
+    } else if (row && name && name !== app.committed.curves.find((c) => c.id === row)?.name) app.changeCurve(row, { name });
   });
+
+  function rename(name: string, layer: number | null): void {
+    layerNamed = layer;
+    $('#rename-title').textContent = layer === null ? 'Rename line' : 'Rename layer';
+    nameBox.value = name;
+    renaming.showModal();
+    nameBox.focus();
+    nameBox.select();
+  }
+
+  function layerRow(i: number): HTMLLIElement {
+    const { drawing } = app.state;
+    const layer = drawing.layers[i];
+    const current = i === drawing.layer;
+    const li = document.createElement('li');
+    li.dataset.id = `layer-${i}`;
+    li.className = `${current ? 'current' : ''} ${layer.visible ? '' : 'hidden-line'}`;
+    const main = document.createElement('div');
+    const name = make(layer.name, () => app.chooseLayer(i), { class: 'name', 'aria-label': `Draw on ${layer.name}`, 'aria-pressed': String(current) });
+    name.disabled = !isOpenLayer(layer);
+    const hide = make(layer.visible ? 'Hide' : 'Show', () => app.changeLayer(i, { visible: !layer.visible }), { 'aria-label': `${layer.visible ? 'Hide' : 'Show'} ${layer.name}` });
+    const lock = make(layer.locked ? 'Unlock' : 'Lock', () => app.changeLayer(i, { locked: !layer.locked }), { 'aria-label': `${layer.locked ? 'Unlock' : 'Lock'} ${layer.name}` });
+    hide.disabled = layer.visible && !app.canClose(i);
+    lock.disabled = !layer.locked && !app.canClose(i);
+    main.append(name, hide, lock);
+    li.append(main);
+    if (current) {
+      const more = document.createElement('div');
+      const pick = make('Pick lines', () => app.pickLayer(i));
+      const bring = make('Move here', () => app.bringHere());
+      pick.disabled = !drawing.curves.some((c) => c.layer === i && app.canEdit(c));
+      bring.disabled = !app.canBringHere;
+      more.append(make('Rename', () => rename(layer.name, i), { 'aria-label': `Rename ${layer.name}` }), pick, bring);
+      li.append(more);
+    }
+    return li;
+  }
 
   function lineRow(c: Curve, first: boolean, last: boolean, picked: boolean): HTMLLIElement {
     const li = document.createElement('li');
     li.dataset.id = c.id;
-    li.className = `${picked ? 'picked' : ''} ${c.id === row ? 'chosen' : ''} ${c.visible ? '' : 'hidden-line'}`;
+    li.className = `${picked ? 'picked' : ''} ${c.id === row ? 'chosen' : ''} ${isShown(app.state.drawing, c) ? '' : 'hidden-line'}`;
     const main = document.createElement('div');
     const name = make(c.name, () => {
       row = c.id;
-      if (c.visible && !c.locked) app.select(c.id);
+      if (app.canEdit(c)) app.select(c.id);
       refresh();
     }, { class: 'name' });
     const dot = document.createElement('i');
@@ -85,12 +127,7 @@ export function sidePanels(app: App, tapped: () => void): () => void {
       up.disabled = first;
       down.disabled = last;
       more.append(
-        make('Rename', () => {
-          nameBox.value = c.name;
-          renaming.showModal();
-          nameBox.focus();
-          nameBox.select();
-        }),
+        make('Rename', () => rename(c.name, null)),
         up,
         down,
       );
@@ -104,24 +141,37 @@ export function sidePanels(app: App, tapped: () => void): () => void {
     if (app.curveId && app.curveId !== lastSelected) row = app.curveId;
     lastSelected = app.curveId;
     // Rebuild only when something the list shows has changed, not on every step of a drag.
-    const now = JSON.stringify([row, picked, drawing.curves.map((c) => [c.id, c.name, c.stroke, c.visible, c.locked])]);
+    const now = JSON.stringify([row, picked, drawing.layers, drawing.layer, drawing.curves.map((c) => [c.id, c.name, c.stroke, c.visible, c.locked, c.layer])]);
     if (now === shown) return;
     shown = now;
     const ids = new Set(picked);
     const front = [...drawing.curves].reverse();
     const { scrollTop } = $('#lines-panel');
     // Rebuilding would drop the keyboard's place, so note it and put it back.
-    const focused = document.activeElement?.closest<HTMLElement>('#line-list button');
+    const focused = document.activeElement?.closest<HTMLElement>('#lines-panel li button');
     const place = focused && {
+      list: focused.closest('ul')!, // a line's id may look like a layer's
       id: focused.closest('li')!.dataset.id,
       at: [...focused.closest('li')!.querySelectorAll('button')].indexOf(focused as HTMLButtonElement),
     };
-    list.replaceChildren(...front.map((c, i) => lineRow(c, i === 0, i === front.length - 1, ids.has(c.id))));
+    layerRows.replaceChildren(...drawing.layers.map((_, i) => layerRow(i)).reverse());
+    const several = front.some((c) => c.layer !== front[0].layer);
+    list.replaceChildren(
+      ...front.flatMap((c, i) => {
+        const first = front[i - 1]?.layer !== c.layer;
+        const li = lineRow(c, first, front[i + 1]?.layer !== c.layer, ids.has(c.id));
+        if (!first || !several) return [li];
+        const heading = document.createElement('h3');
+        heading.textContent = drawing.layers[c.layer].name;
+        return [heading, li];
+      }),
+    );
     if (place) {
-      const li = [...list.children].find((x) => (x as HTMLElement).dataset.id === place.id);
+      const li = [...place.list.querySelectorAll('li')].find((x) => x.dataset.id === place.id);
       const buttons = [...(li?.querySelectorAll('button') ?? [])];
-      // The same button, unless it no longer applies: a line now at the top can't go further up.
-      const again = buttons[place.at]?.disabled ? buttons[0] : buttons[place.at];
+      // The same button, unless it has gone or no longer applies: a line now at the top can't go further up.
+      const same = buttons[place.at];
+      const again = same && !same.disabled ? same : buttons.find((b) => !b.disabled);
       again?.focus({ preventScroll: true });
     }
     $('#lines-panel').scrollTop = scrollTop;

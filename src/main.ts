@@ -4,7 +4,7 @@ import { keepOffline, startOnNewest } from './offline';
 import { autosave } from './autosave';
 import { CLOSE_MERGE_PX, COPY_OFFSET_PX, WIDTHS } from './constants';
 import { Input } from './input';
-import { type NodeType, curveBox, isAxisEnd, isOpenEnd } from './model';
+import { type NodeType, curveBox, isAxisEnd, isOpenEnd, isOpenLayer, isShown } from './model';
 import { exportPanel, filePanel } from './panels';
 import { loadPicture } from './pictures';
 import { Renderer } from './render';
@@ -22,7 +22,8 @@ const hint = $('#hint');
 const menu = $('#node-menu');
 const colours = $('#colours');
 const mirrorMenu = $('#mirror-menu');
-const popups = [menu, colours, mirrorMenu];
+const layerMenu = $('#layer-menu');
+const popups = [menu, colours, mirrorMenu, layerMenu];
 const tools = [...document.querySelectorAll<HTMLButtonElement>('#tools [data-tool]')];
 const sides = [...document.querySelectorAll<HTMLElement>('.side')];
 const bars = [...document.querySelectorAll<HTMLElement>('.bar')];
@@ -123,6 +124,15 @@ function showControls(): void {
   $<HTMLButtonElement>('[data-unlink]').disabled = !app.pickedCurves.some((c) => c.mirror);
   button('#auto-thin').setAttribute('aria-pressed', String(state.thinFrom !== null));
   button('#symmetry').setAttribute('aria-pressed', String(state.drawing.symmetry.on));
+  const { layers, layer } = state.drawing;
+  $('#layer-name').textContent = layers[layer].name;
+  button('#layer').setAttribute('aria-label', `Drawing on ${layers[layer].name}`);
+  for (const b of layerMenu.querySelectorAll('button')) {
+    const i = Number(b.dataset.layer);
+    b.textContent = layers[i].name + (!layers[i].visible ? ' (hidden)' : layers[i].locked ? ' (locked)' : '');
+    b.disabled = !isOpenLayer(layers[i]);
+    b.setAttribute('aria-checked', String(i === layer));
+  }
   button('#delete-picked').disabled = !state.picked.length;
 
   $('#swatch').style.background = shownStyle.stroke;
@@ -166,7 +176,7 @@ function contentBox(): Box {
   const { width, height, curves } = app.state.drawing;
   let [x0, y0, x1, y1] = [0, 0, width, height];
   for (const c of curves) {
-    if (!c.visible) continue;
+    if (!isShown(app.state.drawing, c)) continue;
     const b = curveBox(c);
     x0 = Math.min(x0, b.x0);
     y0 = Math.min(y0, b.y0);
@@ -338,6 +348,13 @@ const opens = (q: string, el: HTMLElement) =>
   });
 opens('#colour', colours);
 opens('#mirror', mirrorMenu);
+opens('#layer', layerMenu);
+layerMenu.addEventListener('click', (e) => {
+  const b = (e.target as Element).closest('button');
+  if (!b) return;
+  dismiss();
+  app.chooseLayer(Number(b.dataset.layer));
+});
 mirrorMenu.addEventListener('click', (e) => {
   const b = (e.target as Element).closest('button');
   if (!b) return;

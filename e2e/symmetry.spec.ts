@@ -152,7 +152,7 @@ test('a palm that rests, then shifts as the pen lands, does not move the view', 
 
 test('the lines list keeps the keyboard in place', async () => {
   await penDrag([[mid[0] - 100, mid[1]], [mid[0], mid[1] - 60], [mid[0] + 100, mid[1]]]);
-  await tool('Lines');
+  await tool('Layers');
   const hide = page.locator('#line-list li button').nth(1);
   await hide.focus();
   await page.keyboard.press('Enter');
@@ -161,7 +161,7 @@ test('the lines list keeps the keyboard in place', async () => {
   // Moved to the top, its Up button no longer applies, but focus stays on the line.
   await page.keyboard.press('Escape');
   await penDrag([[mid[0] - 100, mid[1] + 90], [mid[0], mid[1] + 40], [mid[0] + 100, mid[1] + 90]]);
-  if (!(await page.locator('#lines-panel').isVisible())) await tool('Lines');
+  if (!(await page.locator('#lines-panel').isVisible())) await tool('Layers');
   await page.locator('#line-list li').nth(1).locator('button').first().click();
   const up = page.locator('#line-list').getByRole('button', { name: 'Up', exact: true });
   await up.focus();

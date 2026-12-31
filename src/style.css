@@ -111,6 +111,8 @@ button svg { width: 22px; height: 22px; flex: none; fill: none; stroke: currentC
 .menu { max-height: calc(100% - 16px); overflow-y: auto; }
 .menu button { display: flex; width: 100%; min-height: 48px; justify-content: flex-start; border: 0; background: none; }
 .menu button[aria-checked='true'] { background: #e4edff; color: #143f94; }
+#layer-menu { max-width: min(340px, calc(100% - 16px)); }
+#layer-menu button { white-space: normal; overflow-wrap: anywhere; text-align: left; }
 #node-menu button[data-delete] { color: #b3261e; border-top: 1px solid var(--line); border-radius: 0 0 10px 10px; }
 #colours:not([hidden]) { display: grid; grid-template-columns: repeat(4, 52px); gap: 6px; }
 #colours button { padding: 0; }
@@ -166,14 +168,18 @@ dialog input[type='number'] { width: 120px; }
 .side label input[type='number'] { display: block; width: 130px; margin-top: 4px; }
 .stepper { margin-top: 8px; }
 #picture-settings { margin-top: 8px; }
-#line-list { list-style: none; margin: 0; padding: 0; }
-#line-list li { padding: 4px 0; border-bottom: 1px solid var(--line); }
-#line-list li > div { display: flex; gap: 6px; }
-#line-list li > div + div { padding: 6px 0 4px; }
-#line-list .name { flex: 1; min-width: 0; justify-content: flex-start; border: 0; background: none; overflow: hidden; white-space: nowrap; }
-#line-list .name i { flex: none; width: 14px; height: 14px; border-radius: 50%; }
-#line-list .picked { background: #e4edff; }
-#line-list .hidden-line .name { opacity: 0.5; }
+.rows { list-style: none; margin: 0; padding: 0; }
+.rows li { padding: 4px 0; border-bottom: 1px solid var(--line); }
+.rows li > div { display: flex; gap: 6px; }
+.rows li > div + div { padding: 6px 0 4px; }
+.rows .name { flex: 1; min-width: 0; justify-content: flex-start; border: 0; background: none; overflow: hidden; white-space: nowrap; }
+.rows .name i { flex: none; width: 14px; height: 14px; border-radius: 50%; }
+.rows .picked { background: #e4edff; }
+.rows .hidden-line .name { opacity: 0.5; }
+.rows h3 { margin: 14px 0 4px; }
+#layers .current { background: #e4edff; }
+#layers .current .name { color: #143f94; font-weight: 700; }
+#layer-name { max-width: 6em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 button[aria-expanded='true'] { background: #e4edff; border-color: var(--accent); }
 button.main { background: var(--accent); border-color: var(--accent); color: #fff; }
 .warning { padding: 10px 14px; border-radius: 10px; background: #fff3d6; color: #6b4600; }
