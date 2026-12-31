@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import { curves, everyToolReachable, mid, page, penDrag, ready, setUp, settle, tool, wave } from './helpers';
 
@@ -83,4 +84,28 @@ test('moves lines to another layer and renames it', async ({}, info) => {
   expect(menu.x + menu.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   expect(menu.width).toBeLessThan(400);
   await page.screenshot({ path: info.outputPath('longname.png') });
+});
+
+test('the keyboard keeps its place when a layer row changes', async () => {
+  await tool('Layers');
+  await press('Hide Layer 1');
+  await expect(row(2)).toHaveClass(/current/);
+  await row(2).getByRole('button', { name: 'Rename Layer 2' }).focus();
+  await page.keyboard.press('Control+z'); // Layer 1 is current again, so this row loses its Rename button
+  await expect(row(1)).toHaveClass(/current/);
+  await expect(row(2).locator('button').first()).toBeFocused();
+});
+
+test("a line whose id looks like a layer's isn't mistaken for one", async () => {
+  await penDrag(wave());
+  await expect(page.locator('#saved')).toHaveText('Saved ✓');
+  await tool('File');
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.locator('#save-file').click()]);
+  const text = readFileSync(await saved.path(), 'utf8').replaceAll('"curve-1"', '"layer-0"');
+  await page.locator('#picker').setInputFiles({ name: 'odd.json', mimeType: 'application/json', buffer: Buffer.from(text) });
+  await expect(page.locator('#file-panel')).toBeHidden();
+  await tool('Layers');
+  await page.locator('#line-list').getByRole('button', { name: /^Hide/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#line-list').getByRole('button', { name: /^Show/ })).toBeFocused();
 });

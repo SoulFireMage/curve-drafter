@@ -150,6 +150,7 @@ export function sidePanels(app: App, tapped: () => void): () => void {
     // Rebuilding would drop the keyboard's place, so note it and put it back.
     const focused = document.activeElement?.closest<HTMLElement>('#lines-panel li button');
     const place = focused && {
+      list: focused.closest('ul')!, // a line's id may look like a layer's
       id: focused.closest('li')!.dataset.id,
       at: [...focused.closest('li')!.querySelectorAll('button')].indexOf(focused as HTMLButtonElement),
     };
@@ -166,10 +167,11 @@ export function sidePanels(app: App, tapped: () => void): () => void {
       }),
     );
     if (place) {
-      const li = [...$('#lines-panel').querySelectorAll('li')].find((x) => x.dataset.id === place.id);
+      const li = [...place.list.querySelectorAll('li')].find((x) => x.dataset.id === place.id);
       const buttons = [...(li?.querySelectorAll('button') ?? [])];
-      // The same button, unless it no longer applies: a line now at the top can't go further up.
-      const again = buttons[place.at]?.disabled ? buttons[0] : buttons[place.at];
+      // The same button, unless it has gone or no longer applies: a line now at the top can't go further up.
+      const same = buttons[place.at];
+      const again = same && !same.disabled ? same : buttons.find((b) => !b.disabled);
       again?.focus({ preventScroll: true });
     }
     $('#lines-panel').scrollTop = scrollTop;
