@@ -11,6 +11,8 @@ import {
   type Drawing,
   type Grid,
   type HandleSide,
+  LAYERS,
+  type Layer,
   NO_GRID,
   NO_SYMMETRY,
   type NodeType,
@@ -19,7 +21,10 @@ import {
   type Symmetry,
   centreLine,
   curveBox,
+  inLayers,
   isAxisEnd,
+  isEditable,
+  isOpenLayer,
   otherSide,
   isOpenEnd,
   moveHandle,
@@ -76,7 +81,7 @@ export interface State {
 let docs = 0;
 const blank = (): State => ({
   doc: ++docs,
-  drawing: { name: 'My drawing', width: PAGE_WIDTH, height: PAGE_HEIGHT, curves: [], reference: null, grid: NO_GRID, symmetry: NO_SYMMETRY },
+  drawing: { name: 'My drawing', width: PAGE_WIDTH, height: PAGE_HEIGHT, curves: [], layers: LAYERS, layer: 0, reference: null, grid: NO_GRID, symmetry: NO_SYMMETRY },
   picked: [],
   node: null,
   fresh: null,
@@ -105,8 +110,6 @@ function copyName(name: string, taken: Set<string>): string {
 /** The offered width closest to the one wanted, judged by proportion. */
 const nearestWidth = (w: number): number =>
   WIDTHS.reduce((best, x) => (Math.abs(Math.log(x / w)) < Math.abs(Math.log(best / w)) ? x : best));
-
-const editable = (c: Curve): boolean => c.visible && !c.locked;
 
 export class App {
   tool: Tool = 'draw';
@@ -150,6 +153,7 @@ export class App {
     const ids = new Set(this.state.picked);
     return this.state.drawing.curves.filter((c) => ids.has(c.id));
   }
+  readonly canEdit = (c: Curve): boolean => isEditable(this.state.drawing, c);
   get referencePicked(): boolean {
     return this.state.picked[0] === REFERENCE;
   }
@@ -190,16 +194,24 @@ export class App {
   undo(): void {
     this.finish();
     this.joining = null;
-    this.history.undo();
+    this.travel(() => this.history.undo());
     this.limitPicks();
     this.syncDetail();
   }
   redo(): void {
     this.finish();
     this.joining = null;
-    this.history.redo();
+    this.travel(() => this.history.redo());
     this.limitPicks();
     this.syncDetail();
+  }
+  /** Undo and redo stay on the layer being drawn on, unless what they change is the layers themselves. */
+  private travel(go: () => void): void {
+    const { doc } = this.history.present;
+    const { layers, layer } = this.committed;
+    go();
+    const { present } = this.history;
+    if (present.doc === doc && present.drawing.layers === layers && present.drawing.layer !== layer) this.history.replace({ ...present, drawing: { ...present.drawing, layer } });
   }
   /** The slider shows the detail of the line it would refit. */
   private syncDetail(): void {
@@ -211,6 +223,8 @@ export class App {
     this.finish();
     this.joining = null;
     const next = { ...this.state, ...(change.picked && { halves: {} }), ...change };
+    const curves = inLayers(next.drawing.curves);
+    if (curves !== next.drawing.curves) next.drawing = { ...next.drawing, curves };
     // Numbers are used again after a line is deleted, so a new line must not inherit an old clone's step.
     const gone = next.cloned?.ids.some((id) => !next.drawing.curves.some((c) => c.id === id));
     this.history.commit(gone ? { ...next, cloned: null } : next);
@@ -277,6 +291,7 @@ export class App {
       ...this.penStyle(1 / px),
       visible: true,
       locked: false,
+      layer: drawing.layer,
       mirror: null,
     };
     const whole = nodes.length === 2 ? settle(curve, 0) : curve;
@@ -336,11 +351,11 @@ export class App {
     this.pick(picked.includes(id) ? picked.filter((x) => x !== id) : [...picked, id], halves);
   }
   get allPicked(): boolean {
-    const can = this.state.drawing.curves.filter(editable);
+    const can = this.state.drawing.curves.filter(this.canEdit);
     return can.length > 0 && !this.referencePicked && this.state.picked.length === can.length;
   }
   pickAll(): void {
-    this.pick(this.allPicked ? [] : this.state.drawing.curves.filter(editable).map((c) => c.id));
+    this.pick(this.allPicked ? [] : this.state.drawing.curves.filter(this.canEdit).map((c) => c.id));
   }
   /** Add every line that lies wholly inside the box, once `seen` has mapped it to where the box was drawn. */
   pickInside(box: Box, seen: Matrix = move({ x: 0, y: 0 })): void {
@@ -350,7 +365,7 @@ export class App {
     };
     const halves = { ...this.state.halves };
     const inside = this.state.drawing.curves.filter((c) => {
-      if (!editable(c)) return false;
+      if (!this.canEdit(c)) return false;
       if (!c.mirror) return within(c);
       // One half of a symmetrical line is enough, and is then the half that follows the pen.
       const [near, far] = [within({ ...c, mirror: null }), within(otherSide(c))];
@@ -367,7 +382,7 @@ export class App {
     let best = { gap: reach, d: Infinity };
     let id: string | null = null;
     for (const c of this.state.drawing.curves) {
-      if (!editable(c)) continue;
+      if (!this.canEdit(c)) continue;
       const far = Math.max(reach, c.strokeWidth / 2);
       const b = curveBox(c);
       if (p.x < b.x0 - far || p.x > b.x1 + far || p.y < b.y0 - far || p.y > b.y1 + far) continue;
@@ -698,14 +713,14 @@ export class App {
     this.changed();
   }
   get anyFreeEnd(): boolean {
-    return this.state.drawing.curves.some((c) => editable(c) && hasFreeEnd(c));
+    return this.state.drawing.curves.some((c) => this.canEdit(c) && hasFreeEnd(c));
   }
   /** The ends that can be tapped now. */
   get joinTargets(): End[] {
     const { drawing } = this.state;
     const first = this.joining?.first;
     const a = first && drawing.curves.find((c) => c.id === first.id);
-    return drawing.curves.filter(editable).flatMap((c) => freeEnds(c).filter((e) => !a || sameEnd(e, first!) || endsPair(a, first!, c, e)));
+    return drawing.curves.filter(this.canEdit).flatMap((c) => freeEnds(c).filter((e) => !a || sameEnd(e, first!) || endsPair(a, first!, c, e)));
   }
   /** Choose an end by tapping it, or by tapping its line nearer to that end than the other. */
   tapJoin(p: Vec, reach: number, merge: number): void {
@@ -714,7 +729,7 @@ export class App {
     const off = (e: End) => dist(e.p, p);
     const closest = (ends: End[]) => ends.reduce<End | null>((best, e) => (!best || off(e) < off(best) ? e : best), null);
     // Work out which end was meant before asking whether it will do, so a wrong tap can't join something else.
-    const all = this.state.drawing.curves.filter(editable).flatMap(freeEnds);
+    const all = this.state.drawing.curves.filter(this.canEdit).flatMap(freeEnds);
     const id = this.curveNear(p, reach);
     const meant = closest(all.filter((e) => off(e) <= reach)) ?? closest(all.filter((e) => e.id === id));
     if (!meant) return;
@@ -782,21 +797,65 @@ export class App {
   /** Rename, hide or lock a line. Hidden and locked lines can't stay picked. */
   changeCurve(id: string, change: Partial<Pick<Curve, 'name' | 'visible' | 'locked'>>): void {
     this.finish();
+    this.commitPickable({ curves: this.state.drawing.curves.map((c) => (c.id === id ? { ...c, ...change } : c)) });
+  }
+  /** Commit a change that may hide or lock lines, dropping any that can't stay picked. */
+  private commitPickable(change: Partial<Drawing>): void {
     const { state } = this;
-    const curves = state.drawing.curves.map((c) => (c.id === id ? { ...c, ...change } : c));
-    const can = new Set(curves.filter(editable).map((c) => c.id));
+    const after = { ...state.drawing, ...change };
+    const can = new Set(after.curves.filter((c) => isEditable(after, c)).map((c) => c.id));
     const picked = state.picked.filter((x) => x === REFERENCE || can.has(x));
     const same = picked.length === state.picked.length;
-    this.commitDrawing({ curves }, same ? {} : { picked, node: null, fresh: null });
+    this.commitDrawing(change, same ? {} : { picked, halves: this.settledHalves(), node: null, fresh: null });
   }
-  /** Bring a line forward (1) or send it back (-1) by one place. */
+  /** Bring a line forward (1) or send it back (-1) by one place within its layer. */
   reorder(id: string, by: 1 | -1): void {
     this.finish();
     const curves = [...this.state.drawing.curves];
     const i = curves.findIndex((c) => c.id === id);
-    if (i < 0 || !curves[i + by]) return;
+    if (i < 0 || curves[i + by]?.layer !== curves[i].layer) return;
     [curves[i], curves[i + by]] = [curves[i + by], curves[i]];
     this.commitDrawing({ curves });
+  }
+
+  // Layers -------------------------------------------------------------------------------------------
+
+  /** Draw on this layer from now on. Like picking a line, this isn't an undo step. */
+  chooseLayer(layer: number): void {
+    this.finish();
+    const now = this.history.present;
+    if (now.drawing.layer === layer || !isOpenLayer(now.drawing.layers[layer])) return;
+    this.history.replace({ ...now, drawing: { ...now.drawing, layer } });
+    this.changed();
+  }
+  /** The last layer that can be drawn on has to stay that way. */
+  canClose(layer: number): boolean {
+    return this.state.drawing.layers.some((l, i) => i !== layer && isOpenLayer(l));
+  }
+  /** Rename, hide or lock a layer. Closing the one being drawn on moves drawing to the next one that is open. */
+  changeLayer(i: number, change: Partial<Layer>): void {
+    this.finish();
+    const { drawing } = this.state;
+    const layers = drawing.layers.map((l, j) => (j === i ? { ...l, ...change } : l));
+    const layer = layers.map((_, j) => (drawing.layer + j) % layers.length).find((j) => isOpenLayer(layers[j]));
+    if (layer !== undefined) this.commitPickable({ layers, layer });
+  }
+  /** Pick every line on a layer, ready to move together. */
+  pickLayer(layer: number): void {
+    this.setTool('move');
+    this.pick(this.state.drawing.curves.filter((c) => c.layer === layer && this.canEdit(c)).map((c) => c.id));
+  }
+  /** Whether any picked line is on another layer. */
+  get canBringHere(): boolean {
+    return this.pickedCurves.some((c) => c.layer !== this.state.drawing.layer);
+  }
+  /** Move the picked lines onto the layer being drawn on. They stay picked. */
+  bringHere(): void {
+    this.finish();
+    if (!this.canBringHere) return;
+    const { drawing, picked } = this.state;
+    const { layer } = drawing;
+    this.commitDrawing({ curves: drawing.curves.map((c) => (picked.includes(c.id) ? { ...c, layer } : c)) });
   }
 
   // The page -----------------------------------------------------------------------------------------

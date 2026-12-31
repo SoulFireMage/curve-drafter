@@ -109,7 +109,7 @@ test('half a hull is mirrored and joined into one closed outline', async () => {
 
 test('several lines are picked by tapping, by box, and all at once', async () => {
   for (const dy of [-90, 0, 90]) await penDrag(wave(dy));
-  await tool('Lines');
+  await tool('Layers');
   await tool('Move');
   await expect(picked()).toHaveCount(1);
   const left = 24;
@@ -135,7 +135,7 @@ test('several lines are picked by tapping, by box, and all at once', async () =>
 test('the list renames, hides, locks and reorders lines', async () => {
   await penDrag(wave(-60));
   await penDrag(wave(60));
-  await tool('Lines');
+  await tool('Layers');
   const rows = page.locator('#line-list li');
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText('Curve 2'); // front line first
@@ -153,7 +153,7 @@ test('the list renames, hides, locks and reorders lines', async () => {
   await tool('Adjust');
   await penDrag([wave(60)[14]]); // locked: the pen can't touch it
   await expect(page.locator('.node')).toHaveCount(0);
-  await tool('Lines');
+  await tool('Layers');
   await tool('Curve 1');
   await tool('Engine'); // locked, so not selected, but its row still opens
   await expect(page.locator('#line-list li.chosen')).toContainText('Engine');
@@ -346,7 +346,7 @@ test('the grid shows and snaps, and the page changes size without stretching lin
 
 test('panels leave every tool reachable, and scroll without zooming', async () => {
   await penDrag(wave());
-  for (const name of ['Lines', 'Page']) {
+  for (const name of ['Layers', 'Page']) {
     await tool(name);
     for (const t of ['Draw', 'Line', 'Adjust', 'Move']) {
       await tool(t);
@@ -362,7 +362,7 @@ test('panels leave every tool reachable, and scroll without zooming', async () =
 
 test('menus open in front of an open panel', async () => {
   await penDrag(wave());
-  await tool('Lines');
+  await tool('Layers');
   await tool('Colour');
   const covered = await page.evaluate(() =>
     [...document.querySelectorAll('#colours button')].filter((b) => {
@@ -374,7 +374,7 @@ test('menus open in front of an open panel', async () => {
 
 test('dragging does not rebuild the list of lines', async () => {
   await penDrag(wave());
-  await tool('Lines');
+  await tool('Layers');
   await tool('Move');
   await settle();
   await page.evaluate(() => document.querySelector('#line-list li')!.setAttribute('data-same', ''));

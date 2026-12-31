@@ -5,10 +5,14 @@ import { openProject } from '../src/project';
 
 // A pretend database whose writes finish at once, and whose pictures finish only when told to.
 const db = new Map<string, unknown>();
+let unreadable = false;
 let pictures: (() => void)[] = [];
 const forgotten = vi.fn();
 vi.mock('../src/storage', () => ({
-  read: async (k: string) => db.get(k),
+  read: async (k: string) => {
+    if (unreadable) throw new Error('too slow');
+    return db.get(k);
+  },
   write: async (k: string, v: unknown) => void db.set(k, v),
   inTime: (p: unknown) => p,
 }));
@@ -20,6 +24,7 @@ vi.mock('../src/pictures', () => ({
 beforeEach(() => {
   vi.useFakeTimers();
   db.clear();
+  unreadable = false;
   pictures = [];
   forgotten.mockClear();
   const kept = new Map<string, string>();
@@ -60,6 +65,23 @@ it('a slow save that has been overtaken cannot make undo go unsaved', async () =
   pictures.forEach((finish) => finish());
   await pause();
   expect(stored().reference?.image).toBe('p');
+  expect(said()).toBe('Saved ✓');
+});
+
+it('never saves a page that only had its settings changed over a drawing it could not read, until a real one is saved', async () => {
+  db.set('current', 'the real drawing');
+  unreadable = true;
+  const { app, said, stored } = await start();
+  app.chooseLayer(1);
+  await pause();
+  expect(db.get('current')).toBe('the real drawing');
+  expect(said()).toBe('Not being saved');
+  app.addLine({ x: 0, y: 0 }, { x: 50, y: 50 }, 1);
+  await pause();
+  expect(stored().curves).toHaveLength(1);
+  app.undo(); // storage works after all, so this has to be saved too
+  await pause();
+  expect(stored().curves).toHaveLength(0);
   expect(said()).toBe('Saved ✓');
 });
 

@@ -56,7 +56,7 @@ The user asked for "acute", "sharp" and "rounded". Mapping the first two to the 
 
 - Move, scale, rotate, duplicate, delete.
 - Mirror horizontally or vertically; join two open curves at their ends; open or close a curve. **[assumed]**
-- Object list: rename, reorder, hide, lock. Names carry into the SVG. This replaces a full layer system. **[assumed]**
+- Object list: rename, reorder, hide, lock. Names carry into the SVG. This replaces a full layer system. **[assumed]** Three simple layers were added later, at the user's request.
 - Undo and redo for every action, with large buttons. One drag is one undo step. Essential.
 
 ## Style

@@ -17,7 +17,7 @@
         <button id="fit" type="button">Fit</button>
         <button id="file" type="button"><svg viewBox="0 0 24 24"><path d="M4 6h6l2 3h8v10H4z" /></svg>File</button>
         <button id="export" type="button"><svg viewBox="0 0 24 24"><path d="M12 15V4M8 8l4-4 4 4M5 13v7h14v-7" /></svg>Export</button>
-        <button id="lines" type="button" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" /></svg>Lines</button>
+        <button id="lines" type="button" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" /></svg>Layers</button>
         <button id="page-button" type="button" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM4 12h16M12 4v16" /></svg>Page</button>
         <button id="full" type="button" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7" /></svg>Full screen</button>
       </div>
@@ -39,6 +39,11 @@
           <button type="button" role="menuitem" id="menu-delete" data-delete>Delete node</button>
         </div>
         <div id="colours" class="popup" hidden></div>
+        <div id="layer-menu" class="popup menu" role="menu" hidden>
+          <button type="button" role="menuitemradio" data-layer="2"></button>
+          <button type="button" role="menuitemradio" data-layer="1"></button>
+          <button type="button" role="menuitemradio" data-layer="0"></button>
+        </div>
         <div id="mirror-menu" class="popup menu" role="menu" hidden>
           <button type="button" role="menuitem" data-copy="right">Mirrored copy, right</button>
           <button type="button" role="menuitem" data-copy="left">Mirrored copy, left</button>
@@ -49,10 +54,12 @@
           <button type="button" role="menuitem" data-link>Link a mirrored side</button>
           <button type="button" role="menuitem" data-unlink>Separate the two sides</button>
         </div>
-        <aside id="lines-panel" class="side" aria-label="Lines" hidden>
-          <header><h2>Lines</h2><button type="button" data-shut>Close</button></header>
+        <aside id="lines-panel" class="side" aria-label="Layers" hidden>
+          <header><h2>Layers</h2><button type="button" data-shut>Close</button></header>
+          <ul id="layers" class="rows"></ul>
+          <h3>Lines</h3>
           <p id="no-lines">Nothing drawn yet.</p>
-          <ul id="line-list"></ul>
+          <ul id="line-list" class="rows"></ul>
         </aside>
         <aside id="page-panel" class="side" aria-label="Page" hidden>
           <header><h2>Page</h2><button type="button" data-shut>Close</button></header>
@@ -126,6 +133,7 @@
           <div id="detail-row" class="for-draw slider-row"><label for="detail">Detail</label><div class="track" id="track"><input id="detail" type="range" min="0" max="100" value="50" /></div></div>
           <div class="group for-pen">
             <button type="button" id="auto-thin" aria-pressed="false">Auto-thin</button>
+            <button type="button" id="layer"><span id="layer-name"></span></button>
             <button type="button" id="symmetry" aria-pressed="false">Symmetry</button>
           </div>
           <div class="group">

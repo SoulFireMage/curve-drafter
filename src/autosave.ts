@@ -55,7 +55,7 @@ export async function autosave(app: App, status: (text: string, bad?: boolean) =
     }
   }
   /** A blank page shown only because the last drawing couldn't be read. It must never replace that drawing. */
-  const placeholder = back || stored ? null : app.committed;
+  let placeholder = back || stored ? null : app.committed;
 
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** The write under way, if any. Until it finishes, nothing is certain to be stored. */
@@ -75,7 +75,12 @@ export async function autosave(app: App, status: (text: string, bad?: boolean) =
     clearTimeout(timer);
     timer = undefined;
     const drawing = app.committed;
-    if (drawing === placeholder || (!writing && drawing === stored)) return;
+    // Settings alone, such as the layer chosen, don't make it worth saving over the drawing that couldn't be read.
+    if (placeholder && drawing.curves === placeholder.curves && drawing.reference === placeholder.reference) {
+      status('Not being saved', true);
+      return;
+    }
+    if (!writing && drawing === stored) return;
     const text = saveProject(drawing);
     const mine = writing?.drawing === drawing ? writing : { drawing, order: ++order };
     if (closing) {
@@ -86,6 +91,7 @@ export async function autosave(app: App, status: (text: string, bad?: boolean) =
     writing = mine;
     try {
       await write(KEY, text);
+      placeholder = null; // saving works, and a real drawing is now what's stored
       if (mine.order >= rescueOrder) rescue(null);
       // Another tab may have cleared the picture away while only this one's undo history still needed it.
       const { reference } = drawing;

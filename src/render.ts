@@ -1,7 +1,7 @@
 import type { App } from './app';
 import { apply, boxAround, reflection } from './affine';
 import { frameOf } from './frame';
-import { type Curve, centreLine, fullPath, isAxisEnd, isOpenEnd, liveHandles } from './model';
+import { type Curve, centreLine, fullPath, isAxisEnd, isOpenEnd, isShown, liveHandles } from './model';
 import { pictureUrl } from './pictures';
 import type { Vec } from './vec';
 import { type Size, type View, toScreen } from './view';
@@ -29,7 +29,7 @@ export class Renderer {
   private inkMirror: SVGElement;
   private axis: SVGElement;
   private overlay: SVGElement;
-  private drawn = new Map<string, { curve: Curve; path: SVGElement }>();
+  private drawn = new Map<string, { curve: Curve; shown: boolean; path: SVGElement }>();
   private inkData = '';
 
   constructor(svg: SVGSVGElement, private app: App) {
@@ -123,13 +123,14 @@ export class Renderer {
     for (const c of drawing.curves) {
       seen.add(c.id);
       const old = this.drawn.get(c.id);
-      if (old?.curve === c) continue;
+      const shown = isShown(drawing, c);
+      if (old?.curve === c && old.shown === shown) continue;
       const path = old?.path ?? el('path', {}, this.curves);
       path.setAttribute('d', fullPath(c));
-      path.setAttribute('display', c.visible ? 'inline' : 'none');
+      path.setAttribute('display', shown ? 'inline' : 'none');
       path.setAttribute('stroke', c.stroke);
       path.setAttribute('stroke-width', String(c.strokeWidth));
-      this.drawn.set(c.id, { curve: c, path });
+      this.drawn.set(c.id, { curve: c, shown, path });
     }
     for (const [id, { path }] of this.drawn) {
       if (seen.has(id)) continue;

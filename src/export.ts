@@ -2,12 +2,12 @@
 import { boxAround } from './affine';
 import { CROP_MARGIN, MAX_EXPORT_PIXELS, MAX_EXPORT_SIDE, MIN_EXPORT_SIDE } from './constants';
 import { outlines } from './edit';
-import { type Curve, type Drawing, curveBox, pathData } from './model';
+import { type Curve, type Drawing, curveBox, isShown, pathData } from './model';
 import type { Box } from './view';
 
 export type Area = 'drawing' | 'page';
 
-const shown = (d: Drawing): Curve[] => d.curves.filter((c) => c.visible);
+const shown = (d: Drawing): Curve[] => d.curves.filter((c) => isShown(d, c));
 
 /** Exact edges of everything drawn, including line thickness. Null if there is nothing. */
 export function artworkBox(d: Drawing): Box | null {
@@ -68,14 +68,20 @@ export function toSvg(d: Drawing, area: Area): string {
   const w = f(b.x1 - b.x0);
   const h = f(b.y1 - b.y0);
   const used = new Set<string>();
-  const lines = shown(d).flatMap((c) => outlines(c).map((o, i) => (i ? { ...o, name: `${c.name} mirrored` } : o)));
-  const paths = lines.map((c) => {
-    const base = c.name.trim().replace(/\s+/g, '-') || 'curve';
+  const idFor = (name: string): string => {
+    const base = name.trim().replace(/\s+/g, '-') || 'curve';
     let id = base;
     for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
     used.add(id);
-    return `  <path id="${escapeXml(id)}" d="${pathData(c)}" stroke="${c.stroke}" stroke-width="${c.strokeWidth}"/>`;
-  });
+    return escapeXml(id);
+  };
+  const path = (c: Curve): string => {
+    return `  <path id="${idFor(c.name)}" d="${pathData(c)}" stroke="${c.stroke}" stroke-width="${c.strokeWidth}"/>`;
+  };
+  const pathsOn = (curves: Curve[]) => curves.flatMap((c) => outlines(c).map((o, i) => path(i ? { ...o, name: `${c.name} mirrored` } : o)));
+  // A group for each layer, once more than one is in use.
+  const groups = d.layers.map((l, i) => ({ name: l.name, curves: shown(d).filter((c) => c.layer === i) })).filter((g) => g.curves.length);
+  const paths = groups.length > 1 ? groups.flatMap((g) => [`<g id="${idFor(g.name)}">`, ...pathsOn(g.curves), '</g>']) : pathsOn(shown(d));
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="${f(b.x0)} ${f(b.y0)} ${w} ${h}">`,
     `<title>${escapeXml(d.name)}</title>`,
